@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Development-only ADB bridge: drives Feurstagram's settings from a shell instead
+ * Development-only ADB bridge: drives Hinstagram's settings from a shell instead
  * of from the on-screen panel.
  *
  * Only compiled into the APK when the build enables the "Debug bridge" patch

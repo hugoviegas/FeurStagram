@@ -1,5 +1,14 @@
+> **Hinstagram is a modified fork of [jean-voila/FeurStagram](https://github.com/jean-voila/FeurStagram)**
+> (GPL-3.0). All credit for the original work goes to its authors and contributors;
+> Hinstagram is an independent fork, not endorsed by or affiliated with them, and
+> it is not affiliated with Instagram or Meta. Changes from upstream: patches
+> adjusted for Instagram 460.0.0.0.55, a GitHub Actions build workflow, and the
+> Hinstagram name. The badges, download links, Discord and sponsor links below
+> point to the **original** FeurStagram project. Package names, the signing
+> keystore name and the in-app update source are unchanged from upstream.
+
 <div align="center">
-  <h1><img src="docs/assets/brand/readme-banner.png" alt="FeurStagram" width="1280" height="368"></h1>
+  <h1><img src="docs/assets/brand/readme-banner.png" alt="Hinstagram" width="1280" height="368"></h1>
   <p><strong>Instagram without Reels, feed, Explore or ads.</strong></p>
   <p>
     FeurStagram is <a href="https://jean-voila.github.io/FeurStagram/instagram-without-reels/">Instagram without Reels</a>:
@@ -41,7 +50,7 @@
   <a href="https://github.com/jean-voila/FeurStagram/issues">Issues</a>
 </p>
 
-<p align="center">Starring the repository helps other people find FeurStagram.</p>
+<p align="center">Starring the repository helps other people find Hinstagram.</p>
 
 ## What it keeps and blocks
 
@@ -55,11 +64,11 @@
 ## Preview
 
 <p align="center">
-  <a href="docs/assets/brand/screenshots.png"><img src="docs/assets/brand/screenshots.png" alt="FeurStagram home, Quoicouview with stories and messages, blocked surfaces, and navigation settings" width="960"></a>
+  <a href="docs/assets/brand/screenshots.png"><img src="docs/assets/brand/screenshots.png" alt="Hinstagram home, Quoicouview with stories and messages, blocked surfaces, and navigation settings" width="960"></a>
 </p>
 
 <p align="center">
-  <a href="docs/assets/brand/settings-screenshots.png"><img src="docs/assets/brand/settings-screenshots.png" alt="FeurStagram settings, Unlock timer session and allowance options, and Ghost mode controls" width="960"></a>
+  <a href="docs/assets/brand/settings-screenshots.png"><img src="docs/assets/brand/settings-screenshots.png" alt="Hinstagram settings, Unlock timer session and allowance options, and Ghost mode controls" width="960"></a>
 </p>
 
 ## Installation
@@ -73,17 +82,17 @@ The [installation guide](docs/INSTALL.md) explains the difference between the cl
 
 ## Is it safe?
 
-FeurStagram does not collect, proxy, store, or transmit your credentials.
+Hinstagram does not collect, proxy, store, or transmit your credentials.
 
 It patches the official Instagram Android app to remove distracting features. The patches are open source and documented, so you can inspect what is changed.
 
 For maximum trust, you can build the APK yourself instead of downloading a prebuilt release.
 
-That said, FeurStagram is an unofficial project and is not affiliated with Instagram or Meta. It is a modified APK installed outside the Play Store, so Android may show installation warnings. Using a modified client may violate Instagram's terms of service. Use it at your own risk.
+That said, Hinstagram is an unofficial project and is not affiliated with Instagram or Meta. It is a modified APK installed outside the Play Store, so Android may show installation warnings. Using a modified client may violate Instagram's terms of service. Use it at your own risk.
 
-## What FeurStagram does NOT do
+## What Hinstagram does NOT do
 
-FeurStagram does not:
+Hinstagram does not:
 
 - bypass Instagram login;
 - collect your password or session tokens;
@@ -93,15 +102,15 @@ FeurStagram does not:
 - sell or transmit user data;
 - claim affiliation with Instagram or Meta.
 
-## Why FeurStagram?
+## Why Hinstagram?
 
-Unlike WebView-based alternatives, FeurStagram patches the real Android Instagram app.
+Unlike WebView-based alternatives, Hinstagram patches the real Android Instagram app.
 
 Unlike accessibility-service blockers, it does not simply react to the interface after it loads.
 
 Unlike closed-source Instagram mods, every patch is public and auditable.
 
-FeurStagram is built for people who want to keep Instagram's useful social features without the addictive parts.
+Hinstagram is built for people who want to keep Instagram's useful social features without the addictive parts.
 
 I built this project for myself as an alternative to DFInstagram which hasn't been maintained for a long time and was difficult to update. I'm sharing it so others can do the same for themselves.
 
@@ -121,9 +130,9 @@ I built this project for myself as an alternative to DFInstagram which hasn't be
 
 ## How do I get notified when there is a new update ?
 
-FeurStagram checks GitHub for a newer release on every launch and shows a
+Hinstagram checks GitHub for a newer release on every launch and shows a
 download prompt when your build is out of date. This **automatic update check**
-is on by default and can be turned off in the FeurStagram settings page
+is on by default and can be turned off in the Hinstagram settings page
 (Updates section).
 
 There is also a story on **the official FeurStagram** account every time there
@@ -146,10 +155,10 @@ Official email: **[feurstagram@gmail.com](mailto:feurstagram@gmail.com)**. Journ
 
 ## What Gets Disabled
 
-All content blocks are **individual runtime toggles** — tap the FeurStagram
+All content blocks are **individual runtime toggles** — tap the Hinstagram
 icon at the top of your profile, next to the menu (or long-press the Home tab,
 the first icon of the bar if you hid Home, Messages in Quoicouview mode; on
-tablets, the same icons in the side rail) to open the FeurStagram settings page and check/uncheck what you
+tablets, the same icons in the side rail) to open the Hinstagram settings page and check/uncheck what you
 want blocked. A single APK covers every
 combination.
 
@@ -186,8 +195,8 @@ of just the accounts you follow, with the recommended/ranked posts dropped.
 
 ## Settings Page
 
-**Tap the FeurStagram icon** (the diamond at the top of your own profile, just
-left of the ☰ menu). A red dot on it means a new FeurStagram release is out; the
+**Tap the Hinstagram icon** (the diamond at the top of your own profile, just
+left of the ☰ menu). A red dot on it means a new Hinstagram release is out; the
 settings then open on an "Update available" row. The former gesture still works:
 long-press the Home tab (or, if you hid the Home icon, the first icon left on
 the bar). A full-screen, scrollable settings page opens — Material 3
@@ -256,7 +265,7 @@ window, with a back arrow; Back returns to the overview. The sections are:
   on the Home feed, or on the first icon of the bar if Home is hidden too.
 - **Updates** — after an update, the first launch shows a **What's new** card with
   that version's release notes. Then, *Automatic update check* (on by default): on launch,
-  FeurStagram checks GitHub for a newer release and, if your build is out of
+  Hinstagram checks GitHub for a newer release and, if your build is out of
   date, opens a page showing what changed in it. Closed with *Later*, the page does
   not come back for that release: a small card with the same *Update* button
   announces it every second launch instead. Choosing *Update* downloads the
@@ -284,7 +293,7 @@ block on), but you cannot turn a block back off without reinstalling. It also
 freezes **Following feed only** once it is on, so the ranked feed cannot come back.
 
 The freeze is captured per settings session, not the instant you flip a
-switch. When you open the settings page, FeurStagram snapshots which surfaces
+switch. When you open the settings page, Hinstagram snapshots which surfaces
 are currently blocked; only those stay frozen. A surface you turn on by
 mistake during a session can still be turned back off **until you tap Done** —
 Done clears the cache and restarts, which bakes the new state in as the next
@@ -293,7 +302,7 @@ within the same session instead of forcing a reinstall.
 
 ## How it works
 
-FeurStagram is a set of [Morphe](https://morphe.software) patches applied to the
+Hinstagram is a set of [Morphe](https://morphe.software) patches applied to the
 official Instagram APK. Each patch finds its place in Instagram's code by
 fingerprint and calls a small Java extension shipped inside the APK, which decides
 what to hide. Blocked surfaces are filtered out of Instagram's responses; no request
@@ -319,5 +328,5 @@ This project is released under the GNU General Public License v3.0. See [LICENSE
 
 Built with the [Morphe](https://morphe.software) patcher and adapts Instagram
 patch ideas from [Piko](https://github.com/crimera/piko), both GPLv3. See
-[NOTICE](NOTICE) for attribution. FeurStagram is an independent project, not
+[NOTICE](NOTICE) for attribution. Hinstagram is an independent project, not
 affiliated with or endorsed by Morphe or Piko.

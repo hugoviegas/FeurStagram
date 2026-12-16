@@ -1,6 +1,6 @@
 name: Build APK
 
-# Builds feurstagram.apk from an Instagram bundle you point it at. The Instagram
+# Builds hinstagram.apk from an Instagram bundle you point it at. The Instagram
 # file is never committed: pass a direct download link when you run the workflow.
 # Run it from the Actions tab (Run workflow), then download the artifact.
 on:
@@ -124,10 +124,10 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: feurstagram-${{ inputs.variant }}
+          name: hinstagram-${{ inputs.variant }}
           path: |
-            feurstagram.apk
-            feurstagram-dev.apk
+            hinstagram.apk
+            hinstagram-dev.apk
             build/patch-report*.json
           if-no-files-found: error
           retention-days: 14
