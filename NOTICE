@@ -1,7 +1,7 @@
-Hinstagram
+Hinsta
 ==========
 
-Hinstagram is a modified fork of FeurStagram (https://github.com/jean-voila/FeurStagram),
+Hinsta is a modified fork of FeurStagram (https://github.com/jean-voila/FeurStagram),
 copyright (C) FeurStagram contributors, licensed under the GNU General Public
 License v3.0 (see LICENSE). It was modified from the original: patches adjusted for
 Instagram 460.0.0.0.55, a GitHub Actions build workflow, and a new project name.

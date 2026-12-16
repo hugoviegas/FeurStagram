@@ -1,13 +1,13 @@
 package com.feurstagram.extension;
 
-/** Hinstagram-only release identity; never changes Instagram's package or wire version. */
+/** Hinsta-only release identity; never changes Instagram's package or wire version. */
 final class ReleaseVersion {
 
     private ReleaseVersion() {}
 
     /**
      * The release a build of Instagram {@code base} is published as: the base
-     * itself, or the base plus a revision number when a new Hinstagram release
+     * itself, or the base plus a revision number when a new Hinsta release
      * went out on an Instagram base that already had one ("457.0.0.55.73.1").
      */
     static String forInstagram(String base) {

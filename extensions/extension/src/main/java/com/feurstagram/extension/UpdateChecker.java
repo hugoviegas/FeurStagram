@@ -55,7 +55,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Checks GitHub for a newer Hinstagram release and, if found, shows what changed
+ * Checks GitHub for a newer Hinsta release and, if found, shows what changed
  * and installs it in place — no browser required.
  *
  * The flow is three screens: a full-screen "update available" page carrying the
@@ -125,7 +125,7 @@ public final class UpdateChecker implements Runnable {
     private static void checkAutomatically(Activity activity) {
         if (!Config.isAutoUpdateEnabled() || !automaticCheckRunning.compareAndSet(false, true)) return;
         if (DebugBridge.isNetworkTraceEnabled()) Log.i("FeurUpdate", "automatic check started");
-        new Thread(new UpdateChecker(activity, false), "Hinstagram-update-check").start();
+        new Thread(new UpdateChecker(activity, false), "Hinsta-update-check").start();
     }
 
     private static final class LaunchWatcher implements Application.ActivityLifecycleCallbacks {
@@ -221,7 +221,7 @@ public final class UpdateChecker implements Runnable {
                     }
                 });
             } else if (manual) {
-                ui.post(() -> toast("Hinstagram is up to date (" + installed + ")"));
+                ui.post(() -> toast("Hinsta is up to date (" + installed + ")"));
             }
         } catch (Throwable t) {
             // Network/parse failures are non-fatal: silent for auto checks,
@@ -399,7 +399,7 @@ public final class UpdateChecker implements Runnable {
         return value.replace('-', '.');
     }
 
-    /** Installed Hinstagram release, including a revision when assigned. "0" on failure. */
+    /** Installed Hinsta release, including a revision when assigned. "0" on failure. */
     private static String installedVersion(Context context) {
         // A debug build reports an ancient version so the whole update flow can be
         // exercised against the real release. Always null in a release build.
@@ -429,7 +429,7 @@ public final class UpdateChecker implements Runnable {
     /** Open the "Update available" page for the pending release, from the settings. */
     static void openPendingUpdate(Context context) {
         if (context == null) return;
-        new Thread(new UpdateChecker(context, true), "Hinstagram-update-open").start();
+        new Thread(new UpdateChecker(context, true), "Hinsta-update-open").start();
     }
 
     /**
@@ -545,7 +545,7 @@ public final class UpdateChecker implements Runnable {
             card.addView(title);
 
             TextView subtitle = new TextView(context);
-            subtitle.setText("Hinstagram " + version);
+            subtitle.setText("Hinsta " + version);
             Settings.body(subtitle);
             subtitle.setPadding(0, Settings.dp(context, 4), 0, 0);
             card.addView(subtitle);
@@ -583,7 +583,7 @@ public final class UpdateChecker implements Runnable {
             if (updateInFlight || (existing != null && existing.isShowing())) return;
             Settings.Page page = Settings.newPage(context);
             Settings.addPageTitle(page, "Update available",
-                    "Hinstagram " + release.tag + "  ·  you have " + installed);
+                    "Hinsta " + release.tag + "  ·  you have " + installed);
 
             final Dialog dialog = Settings.newPageDialog(context, page.root);
             final boolean[] accepted = {false};
@@ -652,7 +652,7 @@ public final class UpdateChecker implements Runnable {
             card.addView(title);
 
             TextView subtitle = new TextView(context);
-            subtitle.setText("Hinstagram " + release.tag + "  ·  you have " + installed);
+            subtitle.setText("Hinsta " + release.tag + "  ·  you have " + installed);
             Settings.body(subtitle);
             subtitle.setPadding(0, Settings.dp(context, 4), 0, 0);
             card.addView(subtitle);
@@ -883,8 +883,8 @@ public final class UpdateChecker implements Runnable {
         private void showProgressPage() {
             try {
                 Settings.Page page = Settings.newPage(context);
-                Settings.addPageTitle(page, "Updating Hinstagram",
-                        "Hinstagram " + release.tag);
+                Settings.addPageTitle(page, "Updating Hinsta",
+                        "Hinsta " + release.tag);
 
                 LinearLayout block = new LinearLayout(context);
                 block.setOrientation(LinearLayout.VERTICAL);
@@ -992,14 +992,14 @@ public final class UpdateChecker implements Runnable {
                 if (manager == null) return;
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     NotificationChannel channel = new NotificationChannel(CHANNEL_ID,
-                            "Hinstagram updates", NotificationManager.IMPORTANCE_LOW);
+                            "Hinsta updates", NotificationManager.IMPORTANCE_LOW);
                     channel.setShowBadge(false);
                     manager.createNotificationChannel(channel);
                 }
                 Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                         ? new Notification.Builder(app, CHANNEL_ID)
                         : new Notification.Builder(app);
-                builder.setContentTitle("Updating Hinstagram")
+                builder.setContentTitle("Updating Hinsta")
                         .setContentText(text)
                         .setSmallIcon(android.R.drawable.stat_sys_download)
                         .setOngoing(true)

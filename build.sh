@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 #
-# Hinstagram build pipeline.
+# Hinsta build pipeline.
 #
 #   ./build.sh <instagram.apk|.apkm|.xapk|.apks> [--clone | --dev] [--install] [--debug]
 #
 # Builds the patch bundle (.mpp) from the Gradle project, then applies it to the
-# given Instagram APK with the local Morphe CLI, producing ./hinstagram.apk.
-#   --clone     install side-by-side as a separate package (com.instagram.android.feurstagram)
-#   --dev       produce hinstagram-dev.apk (com.instagram.android.feurstagram.dev)
+# given Instagram APK with the local Morphe CLI, producing ./hinsta.apk.
+#   --clone     install side-by-side as a separate package (com.instagram.android.feurstagram);
+#               writes hinsta-clone.apk so it does not overwrite the normal build
+#   --dev       produce hinsta-dev.apk (com.instagram.android.feurstagram.dev)
 #   --install   install the result on the connected ADB device
 #   --debug     enable the Debug bridge patch: the settings become drivable over
 #               ADB broadcasts (see extensions/.../DebugBridge.java). Never ship it.
@@ -32,7 +33,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The CLI jar was renamed morphe-cli-* -> morphe-desktop-* upstream at 1.11; accept both.
 CLI="$(ls -t "$DIR"/tools/morphe-cli-*.jar "$DIR"/tools/morphe-desktop-*.jar 2>/dev/null | head -1 || true)"
-OUT="$DIR/hinstagram.apk"
+OUT="$DIR/hinsta.apk"
 DEV_PACKAGE="com.instagram.android.feurstagram.dev"
 
 # Morphe's Android Gradle plugin targets JDK 17-21; pin to 21 so the build does
@@ -109,8 +110,12 @@ if [ -z "$CLI" ]; then
     exit 1
 fi
 REPORT="$DIR/build/patch-report.json"
+if [ "$CLONE" -eq 1 ]; then
+    OUT="$DIR/hinsta-clone.apk"
+    REPORT="$DIR/build/patch-report-clone.json"
+fi
 if [ "$DEV" -eq 1 ]; then
-    OUT="$DIR/hinstagram-dev.apk"
+    OUT="$DIR/hinsta-dev.apk"
     REPORT="$DIR/build/patch-report-dev.json"
     AAPT2="$(ls -t "${ANDROID_HOME:-}/build-tools/"*/aapt2 2>/dev/null | head -1 || true)"
     if [ -z "$AAPT2" ]; then
@@ -165,7 +170,7 @@ mkdir -p "$DIR/build"
 ARGS=(-jar "$CLI" patch -p "$MPP" -f -r "$REPORT" -o "$OUT")
 [ "$CLONE" -eq 1 ] && ARGS+=(-e "Clone")
 if [ "$DEV" -eq 1 ]; then
-    ARGS+=(-O "packageName=$DEV_PACKAGE" -O "appName=Hinstagram Dev" -e "Clone")
+    ARGS+=(-O "packageName=$DEV_PACKAGE" -O "appName=Hinsta Dev" -e "Clone")
 fi
 [ "$DEBUG" -eq 1 ] && ARGS+=(-e "Debug bridge")
 
