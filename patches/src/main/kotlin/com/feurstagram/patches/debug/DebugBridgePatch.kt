@@ -42,7 +42,7 @@ private val debuggablePatch = resourcePatch {
 @Suppress("unused")
 val debugBridgePatch = bytecodePatch(
     name = "Debug bridge",
-    description = "Development only: exposes the Hinstagram settings over ADB broadcasts so " +
+    description = "Development only: exposes the Hinsta settings over ADB broadcasts so " +
         "they can be driven from a shell instead of the on-screen panel.",
     default = false,
 ) {

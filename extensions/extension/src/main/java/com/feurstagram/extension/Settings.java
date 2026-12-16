@@ -39,7 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Hinstagram settings, shown as a full-screen page when the Home tab (or, with
+ * Hinsta settings, shown as a full-screen page when the Home tab (or, with
  * Home hidden, the first tab on the bar) is long-pressed. Built entirely in code
  * (no bundled resources) and persisted through {@link Config}.
  *
@@ -49,14 +49,14 @@ import java.util.List;
  * the type: large corner radii, options grouped into "connected" lists where the
  * group's outer corners are round and the joints between rows are nearly square,
  * pill-shaped buttons, sentence-case section labels, and a tight-tracked headline.
- * This class also owns the palette, type and shape helpers the other Hinstagram
+ * This class also owns the palette, type and shape helpers the other Hinsta
  * surfaces ({@link UpdateChecker}, {@link Onboarding}) draw with, so the design
  * only lives in one place.
  *
  * <h3>Fitting any screen</h3>
  * Instagram targets a recent SDK, so its windows are edge-to-edge: system bars
  * and display cutouts overlap the dialog and nothing is inset for us. Every
- * Hinstagram window therefore goes through {@link #applyWindowInsets} and pads
+ * Hinsta window therefore goes through {@link #applyWindowInsets} and pads
  * itself — otherwise the action buttons sit under a three-button navigation bar
  * and the scroll area runs off the bottom of the screen. Content that can grow
  * (the settings list, a release-notes block) lives in a scroller bounded by what
@@ -105,7 +105,7 @@ public final class Settings {
     private Settings() {}
 
     /**
-     * Install the Hinstagram entry points off the bottom tab bar: the settings
+     * Install the Hinsta entry points off the bottom tab bar: the settings
      * button of the profile header, the long-press settings gesture, the UI
      * hiders, and the launch update check. The tab bar is
      * just a stable handle into the window's view tree.
@@ -220,10 +220,10 @@ public final class Settings {
     }
 
     private static void unavailable(Context context, Throwable cause) {
-        android.util.Log.w("Hinstagram", "settings could not open", cause);
+        android.util.Log.w("Hinsta", "settings could not open", cause);
         Context target = context != null ? context : Config.getAppContext();
         if (target != null) {
-            Toast.makeText(target.getApplicationContext(), "Hinstagram settings unavailable here",
+            Toast.makeText(target.getApplicationContext(), "Hinsta settings unavailable here",
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -233,7 +233,7 @@ public final class Settings {
     /**
      * Make a dialog window fill the screen edge to edge with light system-bar
      * icons, so the content underneath can pad itself against the bars and the
-     * cutout. Every Hinstagram dialog goes through here.
+     * cutout. Every Hinsta dialog goes through here.
      *
      * @param background window background colour, or 0 for a transparent scrim
      * @param dim        how much to darken what is behind (0 for the full-screen page)
@@ -356,7 +356,7 @@ public final class Settings {
     // --- The full-screen page scaffold ----------------------------------------
 
     /**
-     * The shape every Hinstagram full-screen surface takes: a headline block, a
+     * The shape every Hinsta full-screen surface takes: a headline block, a
      * scrolling middle that absorbs whatever space is left, and an action row
      * pinned above the navigation bar. Settings and both update screens are built
      * on it, so they inset, centre and shrink identically.
@@ -539,7 +539,7 @@ public final class Settings {
         void showOverview(boolean animate) {
             dialog.onBack = null;
             back.setVisibility(View.GONE);
-            title.setText("Hinstagram");
+            title.setText("Hinsta");
             subtitle.setText(hardcore
                     ? "Permanent lock is on. You can tighten blocks but not loosen them. "
                             + "Reinstall to fully unlock."
@@ -678,7 +678,7 @@ public final class Settings {
         if (pending != null) {
             LinearLayout update = addSection(context, column, "Update");
             addSectionRow(context, update, "download", "Update available",
-                    "Hinstagram " + pending + " is out",
+                    "Hinsta " + pending + " is out",
                     () -> UpdateChecker.openPendingUpdate(context));
             sealGroup(context, update);
         }
@@ -717,9 +717,9 @@ public final class Settings {
                         Settings::buildDisplay));
         addSectionRow(context, app, "download", "Updates",
                 Config.isAutoUpdateEnabled() ? "Automatic check on" : "Automatic check off",
-                () -> pages.open("Updates", "Keep Hinstagram current.", Settings::buildUpdates));
+                () -> pages.open("Updates", "Keep Hinsta current.", Settings::buildUpdates));
         addSectionRow(context, app, "heart", "Support", "Help keep the project going",
-                () -> pages.open("Support", "Hinstagram is free and open source.", Settings::buildSupport));
+                () -> pages.open("Support", "Hinsta is free and open source.", Settings::buildSupport));
         sealGroup(context, app);
     }
 
@@ -859,7 +859,7 @@ public final class Settings {
         coffee.setOnClickListener(v -> openUrl(context, "https://buymeacoffee.com/jean_voila"));
         column.addView(coffee, stackedButtonParams(context, 10));
 
-        Button star = makeButton(context, "Star Hinstagram on GitHub", 0, ON_SURFACE, false);
+        Button star = makeButton(context, "Star Hinsta on GitHub", 0, ON_SURFACE, false);
         star.setBackground(outlined(context, OUTLINE_VARIANT));
         star.setOnClickListener(v -> openUrl(context, "https://github.com/jean-voila/FeurStagram"));
         column.addView(star, stackedButtonParams(context, 10));
@@ -1082,7 +1082,7 @@ public final class Settings {
             return;
         }
         showConfirm(context, "Restart Instagram?",
-                "Hinstagram will clear the cache and restart the app to apply your changes.",
+                "Hinsta will clear the cache and restart the app to apply your changes.",
                 "Restart", PRIMARY, ON_PRIMARY,
                 () -> CacheCleaner.clearAndRestart(context));
     }
@@ -1391,7 +1391,7 @@ public final class Settings {
             return "Messages become the main page, with stories on top. Home is turned off.";
         }
         if (key.equals("nav_show_home")) {
-            return "Show this icon in the navigation bar. These settings open from the Hinstagram icon at the top of your profile, or by long-pressing the first icon.";
+            return "Show this icon in the navigation bar. These settings open from the Hinsta icon at the top of your profile, or by long-pressing the first icon.";
         }
         if (key.startsWith("nav_show_")) return "Show this icon in the navigation bar.";
         return "Hide this surface in Instagram.";

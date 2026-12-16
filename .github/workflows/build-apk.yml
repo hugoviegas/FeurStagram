@@ -1,8 +1,10 @@
 name: Build APK
 
-# Builds hinstagram.apk from an Instagram bundle you point it at. The Instagram
+# Builds hinsta.apk from an Instagram bundle you point it at. The Instagram
 # file is never committed: pass a direct download link when you run the workflow.
-# Run it from the Actions tab (Run workflow), then download the artifact.
+# Run it from the Actions tab (Run workflow). Every run builds two APKs, uploaded as
+# two artifacts: hinsta-normal (replaces the official Instagram) and hinsta-clone
+# (installs next to it as a separate app).
 on:
   workflow_dispatch:
     inputs:
@@ -10,12 +12,6 @@ on:
         description: "Link to the Instagram .apks/.apkm/.xapk/.apk (Google Drive share links work if shared with 'anyone with the link')"
         required: true
         type: string
-      variant:
-        description: "Build variant"
-        required: true
-        default: normal
-        type: choice
-        options: [normal, clone, dev]
 
 permissions:
   contents: read
@@ -107,27 +103,34 @@ jobs:
             echo "No FEURSTAGRAM_KEYSTORE_B64 secret: the APK will be signed with a throwaway key."
           fi
 
-      - name: Build
+      - name: Build (normal and clone)
         env:
           FEURSTAGRAM_KEYSTORE_PASS: ${{ secrets.FEURSTAGRAM_KEYSTORE_PASS }}
           FEURSTAGRAM_KEY_PASS: ${{ secrets.FEURSTAGRAM_KEY_PASS }}
-          VARIANT: ${{ inputs.variant }}
         run: |
           set -euo pipefail
           export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          flag=""
-          [ "$VARIANT" = clone ] && flag="--clone"
-          [ "$VARIANT" = dev ] && flag="--dev"
           [ -f feurstagram.keystore ] || unset FEURSTAGRAM_KEYSTORE_PASS
           input="$(ls input/instagram.apk* | head -1)"
-          ./build.sh "$input" $flag
+          # The split merge is cached under build/merged, so the second run reuses it.
+          ./build.sh "$input"
+          ./build.sh "$input" --clone
+          ls -la hinsta*.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: hinstagram-${{ inputs.variant }}
+          name: hinsta-normal
           path: |
-            hinstagram.apk
-            hinstagram-dev.apk
-            build/patch-report*.json
+            hinsta.apk
+            build/patch-report.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hinsta-clone
+          path: |
+            hinsta-clone.apk
+            build/patch-report-clone.json
           if-no-files-found: error
           retention-days: 14

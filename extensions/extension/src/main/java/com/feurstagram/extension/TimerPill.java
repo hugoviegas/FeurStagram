@@ -211,7 +211,7 @@ final class TimerPill {
             expanded.setAlpha(0f);
             expanded.setVisibility(GONE);
             TextView title = text(context, 13f, Typeface.DEFAULT);
-            title.setText("Hinstagram unlock");
+            title.setText("Hinsta unlock");
             title.setTextColor(0xFFABABAB);
             title.setOnClickListener(v -> toggle());
             expanded.addView(title);
@@ -294,7 +294,7 @@ final class TimerPill {
             bigTime.setText(Timer.formatClock(left));
             detail.setText((running ? "Unlocked: " : "Paused: ") + unlockedNames());
             pauseButton.setText(running ? "Pause" : "Resume");
-            island.setContentDescription("Hinstagram unlock, " + Timer.formatLong(left) + " left"
+            island.setContentDescription("Hinsta unlock, " + Timer.formatLong(left) + " left"
                     + (running ? "" : ", paused"));
         }
 
