@@ -93,13 +93,16 @@ val networkBlockPatch = bytecodePatch(
         }
         val responseType = headers.params.first()
         val response = mutableClassDefBy(responseType)
+        // Instagram 458 orders it (String, headers, status, requestId); 460 orders it
+        // (String, status, requestId, headers). Match on the multiset and take the
+        // first int, which is the HTTP status in both.
+        val wanted = listOf("Ljava/lang/String;", "Ljava/util/List;", "I", "I").sorted()
         val constructor = response.methods.single {
-            it.name == "<init>" && it.params == listOf(
-                "Ljava/lang/String;", "Ljava/util/List;", "I", "I",
-            )
+            it.name == "<init>" && it.params.sorted() == wanted
         }
-        // The first int in (String, headers, status, requestId) is the HTTP status.
-        val statusRegister = constructor.implementation!!.registerCount - 2
+        // Parameter registers follow `this`, so they start at registerCount - 4.
+        val statusRegister = constructor.implementation!!.registerCount - 4 +
+            constructor.params.indexOf("I")
         val statusField = constructor.instructions.filter { it.opcode == Opcode.IPUT }.single {
             (it as TwoRegisterInstruction).registerA == statusRegister
         }.let { (it as ReferenceInstruction).reference as FieldReference }

@@ -66,9 +66,19 @@ internal object StoryTrayLaunchFingerprint : Fingerprint(
 
 // The story viewer launcher's in-tab path: it pushes the viewer fragment into
 // the current tab under this back stack name.
+// Instagram 460 reuses the string in the story dashboard's back handler, which only
+// reads it; the launcher is the one that stores it into the navigator.
 internal object StoryViewerPushFingerprint : Fingerprint(
     returnType = "V",
     strings = listOf("ReelViewerFragment.BACK_STACK_NAME"),
+    custom = { method, _ ->
+        val code = method.implementation?.instructions?.toList().orEmpty()
+        code.withIndex().any { (i, insn) ->
+            ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string ==
+                "ReelViewerFragment.BACK_STACK_NAME" &&
+                code.getOrNull(i + 1)?.opcode == Opcode.IPUT_OBJECT
+        }
+    },
 )
 
 // The view inbox registers its pull-to-refresh Runnable during list setup.
@@ -518,8 +528,8 @@ val quoicouviewPatch = bytecodePatch(
             step.instructions.singleOrNull {
                 it.opcode == Opcode.INVOKE_DIRECT_RANGE && methodRef((it as ReferenceInstruction).reference)?.let { ref ->
                     ref.name == "<init>" && ref.parameterTypes.map { p -> p.toString() }.let { params ->
-                        // 9 parameters up to 455, 10 since 456 (one more trailing flag).
-                        params.size in 9..10 && params[1] == "Ljava/lang/Class;" &&
+                        // 9 parameters up to 455, 10 since 456 (one more trailing flag), 11 since 460.
+                        params.size in 9..11 && params[1] == "Ljava/lang/Class;" &&
                             params.last() == "Z" && params.takeLastWhile { p -> p == "Z" }.size >= 4
                     }
                 } == true

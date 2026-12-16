@@ -58,10 +58,11 @@ internal object StoryCommentsGetterFingerprint : Fingerprint(
 
 // The media model's JSON writer: it reads each field and writes it under its name.
 // Instagram 458 obfuscated the model and dropped its story_comments getter, so the
-// field is read from here instead.
+// field is read from here instead. Instagram 460 split the writer into chunks, so
+// story_comments and product_suggestions no longer share a method; match on the first.
 internal object MediaJsonWriterFingerprint : Fingerprint(
     returnType = "V",
-    strings = listOf("story_comments", "product_suggestions"),
+    strings = listOf("story_comments"),
     custom = { method, _ ->
         method.parameterTypes.size == 3 && method.parameterTypes[2].toString() == "I"
     },

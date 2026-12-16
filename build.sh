@@ -226,7 +226,7 @@ if [ -f "$REPORT" ] && command -v python3 >/dev/null 2>&1; then
 import json, sys
 report = json.load(open(sys.argv[1]))
 for patch in report.get("appliedPatches", []):
-    print(f"    ok   {patch.get('name')}")
+    print(f"    ok   {patch if isinstance(patch, str) else patch.get('name')}")
 for patch in report.get("failedPatches", []):
     print(f"    FAIL {patch.get('name')}: {patch.get('exception') or patch.get('error') or ''}")
 EOF
