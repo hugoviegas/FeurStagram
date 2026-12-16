@@ -33,7 +33,7 @@ import android.widget.TextView;
  *
  * It dims the whole screen behind a scrim, punches a hole around the Home tab
  * and tells the user to long-press it, because that gesture is the only entry
- * point to the Feurstagram settings and is otherwise undiscoverable (people do
+ * point to the Hinstagram settings and is otherwise undiscoverable (people do
  * not read the README). Long-pressing inside the highlighted circle dismisses
  * the overlay and opens the settings straight away, so the lesson ends where it
  * was pointing. A discreet "Skip" escape hatch avoids trapping anyone.
@@ -443,7 +443,7 @@ public final class Onboarding {
             column.addView(title);
 
             TextView body = new TextView(context);
-            body.setText("Press and hold the Home button below to open Feurstagram "
+            body.setText("Press and hold the Home button below to open Hinstagram "
                     + "and choose what to block.\n\nTry it now — it's the only way in.");
             Settings.body(body);
             body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);

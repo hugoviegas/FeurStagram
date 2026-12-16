@@ -1,6 +1,6 @@
 name: Build APK
 
-# Builds feurstagram.apk from an Instagram bundle you point it at. The Instagram
+# Builds hinstagram.apk from an Instagram bundle you point it at. The Instagram
 # file is never committed: pass a direct download link when you run the workflow.
 # Run it from the Actions tab (Run workflow), then download the artifact.
 on:
@@ -45,9 +45,12 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - uses: android-actions/setup-android@v3
+      # The runner image ships the Android SDK; just make sure build-tools 35 is there.
       - name: Install build-tools
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -121,10 +124,10 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: feurstagram-${{ inputs.variant }}
+          name: hinstagram-${{ inputs.variant }}
           path: |
-            feurstagram.apk
-            feurstagram-dev.apk
+            hinstagram.apk
+            hinstagram-dev.apk
             build/patch-report*.json
           if-no-files-found: error
           retention-days: 14

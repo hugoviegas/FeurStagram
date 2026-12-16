@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a problem with FeurStagram
+description: Report a problem with Hinstagram
 title: "[Bug]: "
 labels: ["bug", "needs triage"]
 body:
@@ -11,8 +11,8 @@ body:
   - type: input
     id: feurstagram-version
     attributes:
-      label: FeurStagram version
-      description: Which FeurStagram release are you using?
+      label: Hinstagram version
+      description: Which Hinstagram release are you using?
       placeholder: "Example: v1.2.3"
     validations:
       required: true
@@ -124,7 +124,7 @@ body:
   - type: textarea
     id: feurstagram-settings
     attributes:
-      label: FeurStagram settings
+      label: Hinstagram settings
       description: List the relevant toggles and whether you cleared cache, restarted, reinstalled, or changed settings recently.
       placeholder: |
         Example:
@@ -162,6 +162,6 @@ body:
     id: screenshots
     attributes:
       label: Screenshots, screen recordings, or logs
-      description: Add screenshots, screen recordings, crash logs, or adb logcat output if useful. For FeurStagram logs, try `adb logcat -s "FeurStagram:D"`.
+      description: Add screenshots, screen recordings, crash logs, or adb logcat output if useful. For Hinstagram logs, try `adb logcat -s "Hinstagram:D"`.
     validations:
       required: false

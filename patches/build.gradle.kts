@@ -2,7 +2,7 @@ group = "com.feurstagram"
 
 patches {
     about {
-        name = "Feurstagram Patches"
+        name = "Hinstagram Patches"
         description = "Distraction-free Instagram: blocks the feed, stories, explore, reels, ads and suggestions, with a runtime toggle and an optional permanent lock."
         source = "git@github.com:jeanherail/Feurstagram.git"
         author = "Jean Herail"

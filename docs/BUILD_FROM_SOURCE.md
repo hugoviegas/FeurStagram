@@ -1,6 +1,6 @@
 # Build from source
 
-This guide explains how to build FeurStagram yourself. Building from source lets
+This guide explains how to build Hinstagram yourself. Building from source lets
 you inspect the patches and avoid trusting a prebuilt APK.
 
 ## Requirements
@@ -21,7 +21,7 @@ you inspect the patches and avoid trusting a prebuilt APK.
 1. Clone the repository.
    ```sh
    git clone https://github.com/jean-voila/FeurStagram.git
-   cd FeurStagram
+   cd Hinstagram
    ```
 
 2. Build and apply the patches to your Instagram APK.
@@ -36,18 +36,18 @@ you inspect the patches and avoid trusting a prebuilt APK.
 
 3. Install the signed result (if you did not pass `--install`).
    ```sh
-   adb install -r feurstagram.apk
+   adb install -r hinstagram.apk
    ```
 
 ## Development on a phone
 
-Build and install **FeurStagram Dev** with `--dev --install`.
+Build and install **Hinstagram Dev** with `--dev --install`.
 
 ```sh
 ./build.sh instagram.apk --dev --install
 ```
 
-`--dev` produces `feurstagram-dev.apk` with the package
+`--dev` produces `hinstagram-dev.apk` with the package
 `com.instagram.android.feurstagram.dev` and its own app data and sign-in session.
 Use a dedicated Instagram test account and keep the same signing key across
 builds so `adb install -r` preserves the session. Add `--debug` for the optional
