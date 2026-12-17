@@ -1,0 +1,50 @@
+name: Inspect Instagram
+on:
+  push:
+    branches: [hinsta-inspect]
+permissions:
+  contents: write
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download
+        run: |
+          set -euo pipefail
+          mkdir -p in out
+          curl -fsSL --retry 3 -o in/ig.apks "https://drive.usercontent.google.com/download?id=1RdlBdI9YizFHW2alTtxr2HhKuvfP-CwH&export=download&confirm=t"
+          cd in && unzip -o -q ig.apks && ls -la
+      - name: Resource ids
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          aapt2="$(ls -t "$ANDROID_HOME"/build-tools/*/aapt2 | head -1)"
+          "$aapt2" dump resources in/base.apk > /tmp/res.txt || true
+          grep -oE 'resource 0x[0-9a-f]+ [a-z0-9_.]+:id/[A-Za-z0-9_]+' /tmp/res.txt | awk '{print $3}' | sed 's#.*:id/##' | sort -u > out/ids.txt
+          grep -oE 'resource 0x[0-9a-f]+ [a-z0-9_.]+:layout/[A-Za-z0-9_]+' /tmp/res.txt | awk '{print $3}' | sed 's#.*:layout/##' | sort -u > out/layouts.txt
+          grep -oE 'resource 0x[0-9a-f]+ [a-z0-9_.]+:drawable/[A-Za-z0-9_]+' /tmp/res.txt | awk '{print $3}' | sed 's#.*:drawable/##' | sort -u > out/drawables.txt
+          wc -l out/*.txt
+      - name: Strings in dex
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          dexdump="$(ls -t "$ANDROID_HOME"/build-tools/*/dexdump | head -1)"
+          mkdir -p dex && (cd dex && unzip -o -q ../in/base.apk 'classes*.dex')
+          ls dex
+          n=0
+          for d in dex/classes*.dex; do
+            "$dexdump" -d "$d" 2>/dev/null | grep -E 'ClipboardManager;\.setPrimaryClip|ClipboardManager;\.setText' | head -50 >> out/clipboard.txt || true
+          done
+          wc -l out/clipboard.txt
+      - name: Push results
+        run: |
+          set -euo pipefail
+          git config user.name hinsta-bot
+          git config user.email hinsta-bot@users.noreply.github.com
+          git checkout --orphan hinsta-inspect-out
+          git rm -rq --cached . || true
+          git add -f out
+          git commit -qm "inspect output"
+          git push -f origin hinsta-inspect-out
