@@ -215,7 +215,7 @@ public final class MagicTools {
                 wand = new WandView(context);
                 int size = Settings.dp(context, 40);
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.END);
-                lp.topMargin = Settings.statusBarHeight(context) + Settings.dp(context, 64);
+                lp.topMargin = Settings.statusBarHeight(context) + Settings.dp(context, 84);
                 lp.rightMargin = Settings.dp(context, 12);
                 decor.addView(wand, lp);
             }
