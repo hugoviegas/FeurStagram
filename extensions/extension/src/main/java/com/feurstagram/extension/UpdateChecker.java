@@ -184,13 +184,38 @@ public final class UpdateChecker implements Runnable {
     public void run() {
         Handler ui = new Handler(Looper.getMainLooper());
         try {
-            String body = fetch(LATEST_API);
-
-            String tag = extractTagName(body);
+            // The API gives the notes and the exact asset addresses, but GitHub
+            // allows only 60 unsigned calls an hour per address, which a phone on
+            // mobile data often shares with many others. When it fails, the
+            // release page's redirect still names the latest tag, and the APK's
+            // address follows from it.
+            String foundBody = null;
+            String foundTag = null;
+            String apiProblem = null;
+            try {
+                foundBody = fetch(LATEST_API);
+                foundTag = extractTagName(foundBody);
+                if (foundTag == null) apiProblem = "no tag in the reply";
+            } catch (Throwable t) {
+                apiProblem = describe(t);
+                foundBody = null;
+            }
+            if (foundTag == null) {
+                try {
+                    foundTag = latestTagFromRedirect();
+                } catch (Throwable t) {
+                    foundTag = null;
+                }
+            }
+            final String body = foundBody;
+            final String tag = foundTag;
             if (tag == null) {
-                if (manual) ui.post(() -> toast("Update check failed"));
+                final String reason = apiProblem == null ? "no release found" : apiProblem;
+                if (manual) ui.post(() -> toast("Update check failed (" + reason + ")"));
                 return;
             }
+            final boolean clone = isCloneBuild();
+            final String variant = clone ? "Hinsta clone" : "Hinsta";
 
             String installed = installedVersion(context);
             boolean newer = isNewer(normalize(tag), installed);
@@ -207,26 +232,29 @@ public final class UpdateChecker implements Runnable {
                     Config.setLaunchesSinceUpdateReminder(launches);
                     if (launches < REMINDER_EVERY) return;
                 }
-                final boolean devBuild = "com.instagram.android.feurstagram.dev".equals(context.getPackageName());
-                final String apkUrl = devBuild ? null : extractApkUrl(body, isCloneBuild());
-                final String notes = extractReleaseBody(body);
-                final long size = apkUrl == null ? 0 : extractApkSize(body, isCloneBuild());
+                final boolean devBuild = ReleaseAssets.DEV_PACKAGE.equals(context.getPackageName());
+                final String apkUrl = devBuild ? null
+                        : body != null ? extractApkUrl(body, clone)
+                        : ReleaseAssets.assetUrl(REPO, tag, clone);
+                final String notes = body == null ? null : extractReleaseBody(body);
+                final long size = apkUrl == null || body == null ? -1 : extractApkSize(body, clone);
                 ui.post(() -> {
                     Context target = manual ? context : foregroundActivity.get();
                     if (target instanceof Activity
                             && !((Activity) target).isFinishing() && !((Activity) target).isDestroyed()) {
-                        Release release = new Release(tag, notes, apkUrl, size);
+                        Release release = new Release(tag, notes, apkUrl, size, variant);
                         if (reminder) showReminder(target, release, installed);
                         else showPrompt(target, release, installed);
                     }
                 });
             } else if (manual) {
-                ui.post(() -> toast("Hinsta is up to date (" + installed + ")"));
+                ui.post(() -> toast(variant + " is up to date (" + installed + ")"));
             }
         } catch (Throwable t) {
             // Network/parse failures are non-fatal: silent for auto checks,
             // reported for manual ones.
-            if (manual) ui.post(() -> toast("Update check failed"));
+            final String reason = describe(t);
+            if (manual) ui.post(() -> toast("Update check failed (" + reason + ")"));
         } finally {
             if (!manual) {
                 automaticCheckRunning.set(false);
@@ -243,6 +271,12 @@ public final class UpdateChecker implements Runnable {
         connection.setRequestProperty("Cache-Control", "no-cache");
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(10000);
+        int code = connection.getResponseCode();
+        if (code < 200 || code >= 300) {
+            connection.disconnect();
+            if (code == 404) throw new java.io.FileNotFoundException(url);
+            throw new java.io.IOException("HTTP " + code);
+        }
         try (InputStream input = connection.getInputStream();
              Scanner scanner = new Scanner(input, "UTF-8").useDelimiter("\\A")) {
             return scanner.hasNext() ? scanner.next() : "";
@@ -255,10 +289,45 @@ public final class UpdateChecker implements Runnable {
         Toast.makeText(context, message, Toast.LENGTH_LONG).show();
     }
 
-    /** True when this is the side-by-side clone package (asset name ends in -clone.apk). */
+    /**
+     * The tag that github.com/…/releases/latest redirects to, read without
+     * following the redirect. This page is not under the API's hourly limit.
+     */
+    private static String latestTagFromRedirect() throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(LATEST_PAGE).openConnection();
+        connection.setInstanceFollowRedirects(false);
+        connection.setRequestMethod("HEAD");
+        connection.setRequestProperty("User-Agent", USER_AGENT);
+        connection.setUseCaches(false);
+        connection.setConnectTimeout(10000);
+        connection.setReadTimeout(10000);
+        try {
+            connection.getResponseCode();
+            return ReleaseAssets.tagFromLocation(connection.getHeaderField("Location"));
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    /** A few words on why a check failed, shown in the manual check's message. */
+    private static String describe(Throwable t) {
+        if (t instanceof java.net.UnknownHostException) return "no connection";
+        if (t instanceof java.net.SocketTimeoutException) return "timed out";
+        String message = t.getMessage();
+        if (message != null && message.startsWith("HTTP ")) {
+            return message.equals("HTTP 403") || message.equals("HTTP 429")
+                    ? "GitHub limit reached, try again later" : message;
+        }
+        return t.getClass().getSimpleName();
+    }
+
+    /**
+     * True when this is the side-by-side clone: any Hinsta package other than the
+     * normal one (com.instagram.android). The clone downloads the "-clone.apk"
+     * asset, the normal build the plain one, so an update never swaps one for the other.
+     */
     private boolean isCloneBuild() {
-        String pkg = context.getPackageName();
-        return pkg != null && pkg.endsWith(".feurstagram");
+        return ReleaseAssets.isClonePackage(context.getPackageName());
     }
 
     /** Everything the prompt and the download need about the release on offer. */
@@ -267,8 +336,11 @@ public final class UpdateChecker implements Runnable {
         final String notes;
         final String apkUrl;
         final long size;
+        /** "Hinsta clone" or "Hinsta", so the page says which APK it will install. */
+        final String label;
 
-        Release(String tag, String notes, String apkUrl, long size) {
+        Release(String tag, String notes, String apkUrl, long size, String label) {
+            this.label = label;
             this.tag = tag;
             this.notes = notes;
             this.apkUrl = apkUrl;
@@ -276,128 +348,17 @@ public final class UpdateChecker implements Runnable {
         }
     }
 
-    // --- Release JSON -------------------------------------------------------
+    // --- Release JSON (parsing lives in ReleaseAssets) ----------------------
 
-    /** Pull the first "tag_name":"..." value out of the release JSON. */
-    private static String extractTagName(String json) {
-        return stringField(json, "\"tag_name\"", 0);
-    }
+    private static String extractTagName(String json) { return ReleaseAssets.extractTagName(json); }
 
-    /** The release description (Markdown), unescaped, or null. */
-    static String extractReleaseBody(String json) {
-        String raw = stringField(json, "\"body\"", 0);
-        return raw == null || raw.trim().isEmpty() ? null : raw;
-    }
+    static String extractReleaseBody(String json) { return ReleaseAssets.extractReleaseBody(json); }
 
-    /**
-     * Read the JSON string value that follows {@code key} at or after {@code from},
-     * decoding the backslash escapes GitHub actually emits: newline, carriage
-     * return, tab, quote, backslash, slash and 4-digit hex code points.
-     * Returns null when the key is absent or the value isn't a string.
-     */
-    private static String stringField(String json, String key, int from) {
-        if (json == null) return null;
-        int at = json.indexOf(key, from);
-        if (at < 0) return null;
-        int colon = json.indexOf(':', at + key.length());
-        if (colon < 0) return null;
-        int open = colon + 1;
-        while (open < json.length() && Character.isWhitespace(json.charAt(open))) open++;
-        if (open >= json.length() || json.charAt(open) != '"') return null;
+    static String extractApkUrl(String json, boolean clone) { return ReleaseAssets.extractApkUrl(json, clone); }
 
-        StringBuilder out = new StringBuilder();
-        for (int i = open + 1; i < json.length(); i++) {
-            char c = json.charAt(i);
-            if (c == '"') return out.toString();
-            if (c != '\\') {
-                out.append(c);
-                continue;
-            }
-            if (++i >= json.length()) break;
-            char escape = json.charAt(i);
-            switch (escape) {
-                case 'n': out.append('\n'); break;
-                case 'r': break;               // CRLF -> LF
-                case 't': out.append('\t'); break;
-                case 'b': case 'f': break;
-                case 'u':
-                    if (i + 4 < json.length()) {
-                        try {
-                            out.append((char) Integer.parseInt(json.substring(i + 1, i + 5), 16));
-                        } catch (Throwable ignored) {
-                        }
-                        i += 4;
-                    }
-                    break;
-                default: out.append(escape); break; // " \ /
-            }
-        }
-        return out.toString();
-    }
+    static long extractApkSize(String json, boolean clone) { return ReleaseAssets.extractApkSize(json, clone); }
 
-    /**
-     * Pick the download URL of the .apk asset matching this build: the
-     * "-clone.apk" asset for a clone install, the plain ".apk" asset otherwise.
-     * Returns null when no suitable asset is present.
-     */
-    static String extractApkUrl(String json, boolean clone) {
-        if (json == null) return null;
-        List<String> urls = new ArrayList<>();
-        int idx = 0;
-        while (true) {
-            String url = stringField(json, "\"browser_download_url\"", idx);
-            if (url == null) break;
-            urls.add(url);
-            idx = json.indexOf("\"browser_download_url\"", idx) + 1;
-        }
-        for (String url : urls) {
-            if (!url.endsWith(".apk")) continue;
-            boolean cloneAsset = url.endsWith("-clone.apk");
-            if (cloneAsset == clone) return url;
-        }
-        return null;
-    }
-
-    /**
-     * Byte size of the asset this build would download, or -1. Used to show a
-     * total before the first byte arrives; the server's Content-Length wins once
-     * the download starts.
-     */
-    static long extractApkSize(String json, boolean clone) {
-        if (json == null) return -1;
-        int idx = 0;
-        while (true) {
-            int at = json.indexOf("\"browser_download_url\"", idx);
-            if (at < 0) return -1;
-            String url = stringField(json, "\"browser_download_url\"", idx);
-            idx = at + 1;
-            if (url == null || !url.endsWith(".apk")) continue;
-            if (url.endsWith("-clone.apk") != clone) continue;
-            // "size" belongs to the same asset object, and GitHub emits it before
-            // browser_download_url — so search backwards from this asset's start.
-            int assetStart = json.lastIndexOf('{', at);
-            int size = assetStart < 0 ? -1 : json.indexOf("\"size\"", assetStart);
-            if (size < 0 || size > at) return -1;
-            int colon = json.indexOf(':', size);
-            int end = colon;
-            while (end + 1 < json.length() && Character.isDigit(json.charAt(end + 1))) end++;
-            try {
-                return Long.parseLong(json.substring(colon + 1, end + 1).trim());
-            } catch (Throwable t) {
-                return -1;
-            }
-        }
-    }
-
-    /** "v434-0-0-44-74" -> "434.0.0.44.74" so it matches the installed versionName. */
-    static String normalize(String tag) {
-        if (tag == null) return "";
-        String value = tag.trim();
-        if (value.startsWith("v") || value.startsWith("V")) {
-            value = value.substring(1);
-        }
-        return value.replace('-', '.');
-    }
+    static String normalize(String tag) { return ReleaseAssets.normalize(tag); }
 
     /** Installed Hinsta release, including a revision when assigned. "0" on failure. */
     private static String installedVersion(Context context) {
@@ -445,26 +406,7 @@ public final class UpdateChecker implements Runnable {
         }
     }
 
-    /** True if dotted version `latest` is strictly greater than `installed`. */
-    static boolean isNewer(String latest, String installed) {
-        String[] a = latest.split("\\.");
-        String[] b = installed.split("\\.");
-        int len = Math.max(a.length, b.length);
-        for (int i = 0; i < len; i++) {
-            int x = i < a.length ? parse(a[i]) : 0;
-            int y = i < b.length ? parse(b[i]) : 0;
-            if (x != y) return x > y;
-        }
-        return false;
-    }
-
-    private static int parse(String value) {
-        try {
-            return Integer.parseInt(value.trim());
-        } catch (Throwable t) {
-            return 0;
-        }
-    }
+    static boolean isNewer(String latest, String installed) { return ReleaseAssets.isNewer(latest, installed); }
 
     // --- "What's new" after an update -------------------------------------------
 
@@ -583,7 +525,7 @@ public final class UpdateChecker implements Runnable {
             if (updateInFlight || (existing != null && existing.isShowing())) return;
             Settings.Page page = Settings.newPage(context);
             Settings.addPageTitle(page, "Update available",
-                    "Hinsta " + release.tag + "  ·  you have " + installed);
+                    release.label + " " + release.tag + "  ·  you have " + installed);
 
             final Dialog dialog = Settings.newPageDialog(context, page.root);
             final boolean[] accepted = {false};
@@ -652,7 +594,7 @@ public final class UpdateChecker implements Runnable {
             card.addView(title);
 
             TextView subtitle = new TextView(context);
-            subtitle.setText("Hinsta " + release.tag + "  ·  you have " + installed);
+            subtitle.setText(release.label + " " + release.tag + "  ·  you have " + installed);
             Settings.body(subtitle);
             subtitle.setPadding(0, Settings.dp(context, 4), 0, 0);
             card.addView(subtitle);
