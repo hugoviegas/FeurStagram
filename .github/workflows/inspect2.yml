@@ -1,0 +1,28 @@
+name: Inspect stories
+on:
+  push:
+    branches: [hinsta-inspect2]
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Download
+        run: |
+          set -euo pipefail
+          mkdir -p in && curl -fsSL --retry 3 -o in/ig.apks "https://drive.usercontent.google.com/download?id=1RdlBdI9YizFHW2alTtxr2HhKuvfP-CwH&export=download&confirm=t"
+          cd in && unzip -o -q ig.apks base.apk && mkdir -p ../dex && cd ../dex && unzip -o -q ../in/base.apk 'classes*.dex'
+      - name: Search
+        run: |
+          set -uo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          dexdump="$(ls -t "$ANDROID_HOME"/build-tools/*/dexdump | head -1)"
+          for d in dex/classes*.dex; do
+            "$dexdump" -d "$d" 2>/dev/null | awk -v F="$d" '
+              /^  Class descriptor/ {cls=$4}
+              /^    #[0-9]+ *: *\(in / {m=$0}
+              /name *:/ {nm=$3}
+              /type *: *.\(/ {sig=$3}
+              /const-string.*"[^"]*([Aa]uto_?[Aa]dvance|autoadvance|auto advance|advance_to_next|onProgressComplete|reel_viewer_auto|story_autoplay|auto_play_next)/ {print F" "cls" "nm" "sig" :: "$0}
+            '
+          done | sed -E 's/^ +//' | cut -c1-400 | sort -u | head -300
