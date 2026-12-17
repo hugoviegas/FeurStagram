@@ -14,23 +14,19 @@ jobs:
           cd in && unzip -o -q ig.apks base.apk && mkdir -p ../dex && cd ../dex && unzip -o -q ../in/base.apk 'classes*.dex'
       - name: Dump
         run: |
-          set -uo pipefail
+          set +e
           export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           dexdump="$(ls -t "$ANDROID_HOME"/build-tools/*/dexdump | head -1)"
           "$dexdump" -d dex/classes3.dex > c3.txt 2>/dev/null
-          echo "=== 07Pa around disable_story_autoplay"
-          grep -n "disable_story_autoplay" c3.txt | head
-          n=$(grep -n '"disable_story_autoplay"' c3.txt | head -1 | cut -d: -f1)
-          sed -n "$((n-6)),$((n+14))p" c3.txt | cut -c40-200
-          f=$(sed -n "$((n)),$((n+14))p" c3.txt | grep -oE "LX/07Pa;\.[A-Za-z0-9_]+:Z" | head -1)
-          echo "FIELD=$f"
-          for d in dex/classes*.dex; do "$dexdump" -d "$d" 2>/dev/null | awk -v F="$d" -v P="$f" '
+          echo "=== 07Pa class methods and strings"
+          awk '/Class descriptor  : .LX\/07Pa;/{on=1;next} on&&/Class descriptor/{on=0} on&&(/name *:/||/const-string/||/getSharedPreferences|SharedPreferences/){print substr($0,1,200)}' c3.txt | head -80
+          echo "=== 07Pa.A06 body"
+          awk '/Class descriptor  : .LX\/07Pa;/{on=1;next} on&&/Class descriptor/{on=0} on&&/name *: .A06./{p=1} p&&on{print substr($0,40,180)} p&&/^      code *-/{c++} p&&c>0&&/^    #/{p=0}' c3.txt | head -60
+          echo "=== 07Oy class"
+          awk '/Class descriptor  : .LX\/07Oy;/{on=1;next} on&&/Class descriptor/{on=0} on{print substr($0,40,180)}' c3.txt | head -120
+          echo "=== readers of A1Z"
+          for d in dex/classes*.dex; do "$dexdump" -d "$d" 2>/dev/null | awk -v F="$d" '
               /^  Class descriptor/ {cls=$4}
               /name *:/ {nm=$3}
-              index($0,P) && /iget-boolean/ {print F" "cls" "nm" :: "substr($0,40,140)}'; done | sort -u | head -40
-          echo "=== 0CVo toString"
-          "$dexdump" -d dex/classes5.dex > c5.txt 2>/dev/null
-          awk '/Class descriptor  : .LX\/0CVo;/{on=1} on&&/const-string/{print substr($0,60,140)} on&&/Class descriptor/&&!/0CVo/{on=0}' c5.txt | head -60
-          echo "=== 089L"
-          "$dexdump" -d dex/classes7.dex > c7.txt 2>/dev/null
-          awk '/Class descriptor  : .LX\/089L;/{on=1} on&&/Class descriptor/&&!/089L/{on=0} on' c7.txt | cut -c40-220 | head -250
+              /LX\/07Pa;\.A1Z:/ {print F" "cls" "nm" :: "substr($0,40,140)}'; done | sort -u | head -40
+          true
