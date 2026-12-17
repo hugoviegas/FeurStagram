@@ -6,17 +6,13 @@ final class ReleaseVersion {
     private ReleaseVersion() {}
 
     /**
-     * The release a build of Instagram {@code base} is published as: the base
-     * itself, or the base plus a revision number when a new Hinsta release
-     * went out on an Instagram base that already had one ("457.0.0.55.73.1").
+     * The release a build of Instagram {@code base} is published as: the base plus
+     * the Hinsta build number ("460.0.0.0.55.14"), matching the release tag
+     * "v460-0-0-0-55-14" the workflow publishes. An unstamped local build keeps
+     * the bare base.
      */
     static String forInstagram(String base) {
         if (base == null) return null;
-        switch (base) {
-            case "455.0.0.51.72": return "455.0.0.51.72.1";
-            case "457.0.0.55.73": return "457.0.0.55.73.1";
-            // Other bases keep their normal release identity until revised.
-            default: return base;
-        }
+        return BuildInfo.BUILD > 0 ? base + "." + BuildInfo.BUILD : base;
     }
 }

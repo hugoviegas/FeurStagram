@@ -821,6 +821,8 @@ public final class Settings {
     private static void buildPrivacy(Context context, LinearLayout column) {
         LinearLayout telemetry = addGroup(context, column);
         addRow(context, telemetry, "Block telemetry", "block_telemetry", Config.isTelemetryBlocked());
+        addRow(context, telemetry, "Stop location and contacts requests", "stop_permission_prompts",
+                Config.arePermissionPromptsStopped());
         sealGroup(context, telemetry);
 
         LinearLayout ghost = addSection(context, column, "Ghost mode");
@@ -1365,7 +1367,7 @@ public final class Settings {
     }
 
     private static String supportText(String key) {
-        if (key.equals("auto_update")) return "Check GitHub for a new version on launch.";
+        if (key.equals("auto_update")) return "Check the Hinsta GitHub releases for a new version on launch.";
         if (key.equals("block_ads")) return "Block sponsored ads across Instagram.";
         if (key.equals("block_comments")) return "Hide comment buttons, counts and lists on posts, Reels and stories.";
         if (key.equals("ghost_dm_seen")) {
@@ -1379,6 +1381,9 @@ public final class Settings {
             return "Stop the usage analytics Instagram uploads in the background. Sign-in, security checks and messages are not affected. Stays reversible under the permanent lock.";
         }
         if (key.equals("limit_following_feed")) return "Show only accounts you follow (needs the feed unblocked).";
+        if (key.equals("stop_permission_prompts")) {
+            return "Don\u2019t ask for precise location or contacts. Approximate location keeps working.";
+        }
         if (key.equals("hide_toasts")) return "Hide every Instagram popup, including “couldn’t refresh feed”.";
         if (key.equals("force_sdr")) return "Keep blacks deep by stopping Instagram forcing HDR on the UI.";
         if (key.equals("grayscale")) {

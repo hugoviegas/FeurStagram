@@ -279,6 +279,13 @@ public final class Config {
     public static boolean arePopupsHidden() { return getBlocked("hide_toasts", true); }
 
     /**
+     * Whether Instagram's requests for precise location and contacts are answered
+     * "denied" without showing a dialog ({@link PermissionPrompts}). On by default.
+     * Not a block_* key, so the permanent lock never freezes it.
+     */
+    public static boolean arePermissionPromptsStopped() { return getBlocked("stop_permission_prompts", true); }
+
+    /**
      * Bottom-navigation icon visibility, stored per tab as {@code nav_show_<tab>}
      * (true = shown). Independent of the content blocks, so hiding the Reels
      * *icon* is decoupled from blocking Reels *content*. Reels defaults to hidden

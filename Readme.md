@@ -4,8 +4,10 @@
 > it is not affiliated with Instagram or Meta. Changes from upstream: patches
 > adjusted for Instagram 460.0.0.0.55, a GitHub Actions build workflow, and the
 > Hinsta name. The badges, download links, Discord and sponsor links below
-> point to the **original** FeurStagram project. Package names, the signing
-> keystore name and the in-app update source are unchanged from upstream.
+> point to the **original** FeurStagram project. Package names and the signing
+> keystore name are unchanged from upstream. Hinsta adds a setting that stops the
+> precise location and contacts requests, and its in-app update check looks at
+> this repository's releases (published by the Build APK workflow).
 
 <div align="center">
   <h1><img src="docs/assets/brand/readme-banner.png" alt="Hinsta" width="1280" height="368"></h1>
