@@ -86,10 +86,39 @@ final class MediaCatalog {
     private static final Map<String, Boolean> PENDING_FOLLOWS = Collections.synchronizedMap(
             new LinkedHashMap<String, Boolean>());
 
+    /** CDN file name (last path segment) to the media pk it belongs to. */
+    private static final Map<String, String> PK_BY_FILE = Collections.synchronizedMap(
+            new LinkedHashMap<String, String>(512, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, String> e) {
+                    return size() > MAX_ITEMS * 3;
+                }
+            });
+    private static volatile Item lastShownStory;
+    private static volatile long lastShownStoryAt;
+
     private static long sequence;
     private static volatile Runnable listener;
 
     private static final Pattern FRIENDSHIP_SHOW = Pattern.compile("/friendships/show/(\\d+)/?");
+    private static final Pattern MEDIA_IN_PATH = Pattern.compile("/media/(\\d+)");
+
+    /** Who viewed one of your stories, as far as the viewer list has loaded. */
+    static final class Viewers {
+        final String mediaPk;
+        final Map<String, String> users = Collections.synchronizedMap(new LinkedHashMap<>());
+        volatile int total = -1;
+        volatile long updated;
+        Viewers(String mediaPk) { this.mediaPk = mediaPk; }
+    }
+
+    private static final Map<String, Viewers> VIEWERS = Collections.synchronizedMap(
+            new LinkedHashMap<String, Viewers>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Viewers> eldest) {
+                    return size() > 40;
+                }
+            });
+    private static volatile Viewers lastViewers;
 
     /** Whether a response to {@code uri} can hold media or friendship data worth reading. */
     static boolean wants(URI uri) {
@@ -143,6 +172,12 @@ final class MediaCatalog {
         boolean stories = path != null && (path.contains("reels_media") || path.contains("reels_tray")
                 || path.contains("/stories/") || path.contains("/highlights/") || path.contains("feed/reel"));
         boolean changed = false;
+        boolean viewerPath = path != null && path.contains("viewer");
+        String viewerMedia = null;
+        if (viewerPath) {
+            Matcher mm = MEDIA_IN_PATH.matcher(path);
+            if (mm.find()) viewerMedia = mm.group(1);
+        }
         // A body can hold several JSON documents one after another (streamed endpoints).
         JSONTokener tokener = new JSONTokener(text.substring(start));
         int documents = 0;
@@ -165,8 +200,85 @@ final class MediaCatalog {
                 }
             }
             changed |= walk(value, stories, 0);
+            try {
+                changed |= viewers(value, viewerPath, viewerMedia, 0);
+            } catch (Throwable ignored) { }
         }
         if (changed) notifyListener();
+    }
+
+    /**
+     * Finds a story viewer list in {@code node}: an object with a viewer count next to
+     * a list of users, or any list of users in a response to a viewer endpoint.
+     */
+    private static boolean viewers(Object node, boolean viewerPath, String mediaPk, int depth) {
+        if (depth > 12 || node == null) return false;
+        if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            boolean changed = false;
+            for (int i = 0; i < a.length() && i < 64; i++) changed |= viewers(a.opt(i), viewerPath, mediaPk, depth + 1);
+            return changed;
+        }
+        if (!(node instanceof JSONObject)) return false;
+        JSONObject o = (JSONObject) node;
+        boolean counted = o.has("total_viewer_count") || o.has("viewer_count") || o.has("user_count")
+                || o.has("total_count");
+        JSONArray users = o.optJSONArray("users");
+        if (users == null) users = o.optJSONArray("viewers");
+        if (users == null) users = o.optJSONArray("edges");
+        if (users != null && (viewerPath || (counted && o.has("total_viewer_count")))) {
+            String key = mediaPk;
+            if (key == null) {
+                Item shown = recentStory(10 * 60 * 1000L);
+                key = shown != null ? shown.pk : "?";
+            }
+            Viewers v;
+            synchronized (VIEWERS) {
+                v = VIEWERS.get(key);
+                if (v == null) {
+                    v = new Viewers(key);
+                    VIEWERS.put(key, v);
+                }
+            }
+            int added = 0;
+            for (int i = 0; i < users.length(); i++) {
+                JSONObject u = users.optJSONObject(i);
+                if (u == null) continue;
+                if (u.has("node")) u = u.optJSONObject("node");
+                if (u != null && u.has("user") && !u.has("username")) u = u.optJSONObject("user");
+                if (u == null) continue;
+                String name = u.optString("username", "");
+                if (name.isEmpty()) continue;
+                v.users.put(name.toLowerCase(java.util.Locale.ROOT), u.optString("full_name", ""));
+                added++;
+            }
+            int total = o.optInt("total_viewer_count", o.optInt("viewer_count", o.optInt("user_count", -1)));
+            if (total > v.total) v.total = total;
+            if (added > 0 || total >= 0) {
+                v.updated = android.os.SystemClock.uptimeMillis();
+                lastViewers = v;
+                return true;
+            }
+            return false;
+        }
+        boolean changed = false;
+        java.util.Iterator<String> keys = o.keys();
+        while (keys.hasNext()) {
+            Object child = o.opt(keys.next());
+            if (child instanceof JSONObject || child instanceof JSONArray) {
+                changed |= viewers(child, viewerPath, mediaPk, depth + 1);
+            }
+        }
+        return changed;
+    }
+
+    /** The viewers of {@code storyPk} if known, else the viewer list loaded last. */
+    static Viewers viewersOf(String storyPk) {
+        if (storyPk != null) {
+            Viewers v = VIEWERS.get(storyPk);
+            if (v != null) return v;
+        }
+        return lastViewers;
     }
 
     private static void notifyListener() {
@@ -187,6 +299,11 @@ final class MediaCatalog {
         }
         if (!(node instanceof JSONObject)) return false;
         JSONObject o = (JSONObject) node;
+        // A reel (a user's set of stories or a highlight) holds its stories as items.
+        if (o.has("reel_type") || o.has("latest_reel_media") || o.has("expiring_at")
+                || o.has("seen_ranked_position") || o.has("ranked_position")) {
+            stories = true;
+        }
 
         changed |= person(o);
         if (isMedia(o)) {
@@ -196,6 +313,7 @@ final class MediaCatalog {
                     item.seen = ++sequence;
                 }
                 BY_PK.put(item.pk, item);
+                indexFiles(item, item);
                 changed = true;
             }
         }
@@ -256,8 +374,10 @@ final class MediaCatalog {
         item.takenAt = o.optLong("taken_at", 0);
         int type = o.optInt("media_type", 0);
         String product = o.optString("product_type", "");
-        item.story = "story".equals(product) || o.has("expiring_at")
-                || (stories && product.isEmpty() && !o.has("carousel_media"));
+        item.story = "story".equals(product) || o.has("expiring_at") || o.has("reel_mentions")
+                || o.has("story_bloks_stickers") || o.has("story_link_stickers")
+                || (stories && !"clips".equals(product) && !"feed".equals(product)
+                        && !"carousel_container".equals(product));
         item.reel = "clips".equals(product);
         JSONObject user = o.optJSONObject("user");
         if (user == null) user = o.optJSONObject("owner");
@@ -353,6 +473,45 @@ final class MediaCatalog {
         return s == null || s.isEmpty() || "null".equals(s) ? null : s;
     }
 
+    private static void indexFiles(Item owner, Item item) {
+        String a = fileOf(item.image);
+        String b = fileOf(item.video);
+        if (a != null) PK_BY_FILE.put(a, owner.pk);
+        if (b != null) PK_BY_FILE.put(b, owner.pk);
+        for (Item child : item.children) indexFiles(owner, child);
+    }
+
+    private static String fileOf(String url) {
+        if (url == null) return null;
+        int q = url.indexOf('?');
+        String path = q >= 0 ? url.substring(0, q) : url;
+        int slash = path.lastIndexOf('/');
+        String name = slash >= 0 ? path.substring(slash + 1) : path;
+        return name.length() < 8 ? null : name;
+    }
+
+    /** Instagram fetched a CDN file: remember which story is on screen. Cheap, any thread. */
+    static void noteCdn(URI uri) {
+        try {
+            String name = fileOf(uri.getRawPath());
+            if (name == null) return;
+            String pk = PK_BY_FILE.get(name);
+            if (pk == null) return;
+            Item item = BY_PK.get(pk);
+            if (item != null && item.story) {
+                lastShownStory = item;
+                lastShownStoryAt = android.os.SystemClock.uptimeMillis();
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** The story whose file Instagram fetched most recently, if within {@code maxAgeMs}. */
+    static Item recentStory(long maxAgeMs) {
+        Item item = lastShownStory;
+        if (item == null) return null;
+        return android.os.SystemClock.uptimeMillis() - lastShownStoryAt <= maxAgeMs ? item : null;
+    }
+
     // --- Lookups ------------------------------------------------------------
 
     static Item byPk(String pk) {
@@ -382,6 +541,16 @@ final class MediaCatalog {
         }
         Collections.sort(out, Comparator.comparingLong((Item i) -> i.takenAt));
         return out;
+    }
+
+    /** The stories received most recently, from any account, newest first. */
+    static List<Item> recentStories(int max) {
+        List<Item> out = new ArrayList<>();
+        synchronized (BY_PK) {
+            for (Item item : BY_PK.values()) if (item.story) out.add(item);
+        }
+        Collections.sort(out, (a, b) -> Long.compare(b.seen, a.seen));
+        return out.size() > max ? new ArrayList<>(out.subList(0, max)) : out;
     }
 
     /** Recent reels and posts of {@code username}, most recently received first. */

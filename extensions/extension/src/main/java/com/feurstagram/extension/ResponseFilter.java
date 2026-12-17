@@ -23,6 +23,12 @@ public final class ResponseFilter {
     public static void onResponse(Object dispatcher, Object response, Object request) {
         URI uri = requestUri(request);
         int status = responseStatus(response);
+        if (uri != null) {
+            String host = uri.getHost();
+            if (host != null && (host.contains("cdninstagram") || host.contains("fbcdn"))) {
+                MediaCatalog.noteCdn(uri);
+            }
+        }
         boolean hide = status >= 200 && status < 300 && Block.hidesResponse(uri);
         boolean capture = DebugBridge.shouldCapture(uri == null ? null : uri.getPath());
         // An opened reel's own request is followed to its end, see Block.awaitOpenedReels.

@@ -119,6 +119,7 @@ public final class Settings {
         tabBar.getViewTreeObserver().addOnGlobalLayoutListener(new HomeTabWatcher(tabBar));
         ProfileSettingsButton.install(tabBar);
         MagicTools.install(tabBar);
+        GhostButton.install(tabBar);
         Hiders.installAll(tabBar);
         Context activity = getActivityContext(tabBar);
         // The page announcing the new official account comes first, then the card
@@ -853,6 +854,8 @@ public final class Settings {
         addRow(context, tools, "Magic wand on stories and Reels", MagicTools.KEY_WAND, MagicTools.wandEnabled());
         addRow(context, tools, "Download when you copy a link", MagicTools.KEY_COPY, MagicTools.copyMenuEnabled());
         addRow(context, tools, "Follows-you badge on profiles", MagicTools.KEY_BADGE, MagicTools.badgeEnabled());
+        addRow(context, tools, "Don't auto-advance stories", AutoAdvance.KEY, AutoAdvance.blocked());
+        addRow(context, tools, "Ghost button next to the heart", GhostButton.KEY_SHOW, GhostButton.enabled());
         sealGroup(context, tools);
 
         LinearLayout favorites = addSection(context, column, "Favorites");
@@ -1409,7 +1412,13 @@ public final class Settings {
 
     private static String supportText(String key) {
         if (key.equals(MagicTools.KEY_WAND)) {
-            return "A wand at the top right of stories and Reels: download them, see who was mentioned, hold a story paused.";
+            return "A wand at the top right of stories and Reels: download them, see who was mentioned. On your own story's viewer list it searches who viewed it.";
+        }
+        if (key.equals(AutoAdvance.KEY)) {
+            return "A story stays on screen when its time runs out, until you tap. Also in the story wand.";
+        }
+        if (key.equals(GhostButton.KEY_SHOW)) {
+            return "A ghost on the Home header: tap it to switch the three ghost mode options on or off.";
         }
         if (key.equals(MagicTools.KEY_COPY)) {
             return "After Copy link on a post, reel or story, offer to download it. Original files, no watermark.";
