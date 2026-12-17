@@ -21,7 +21,6 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -219,7 +218,9 @@ public final class MagicTools {
                 lp.rightMargin = Settings.dp(context, 12);
                 decor.addView(wand, lp);
             }
+            boolean modeChanged = wand.mode == null || wand.mode.viewers != mode.viewers;
             wand.mode = mode;
+            if (modeChanged) wand.invalidate();
             if (wand.getVisibility() != View.VISIBLE) wand.setVisibility(View.VISIBLE);
             if (decor.getChildAt(decor.getChildCount() - 1) != wand) wand.bringToFront();
         }
@@ -229,15 +230,21 @@ public final class MagicTools {
     static final class Mode {
         final boolean story;
         final String username;
+        final boolean viewers;
         Mode(boolean story, String username) {
+            this(story, username, false);
+        }
+        Mode(boolean story, String username, boolean viewers) {
             this.story = story;
             this.username = username;
+            this.viewers = viewers;
         }
     }
 
     private static Mode detect(Context context, View window) {
         int screenWidth = window.getWidth();
         if (screenWidth <= 0) return null;
+        if (ViewerSearch.scan(context, window)) return new Mode(true, null, true);
         int rootId = Hiders.resolveId(context, "reel_viewer_root");
         if (rootId != 0) {
             List<View> roots = new ArrayList<>();
@@ -278,7 +285,37 @@ public final class MagicTools {
         int headerId = Hiders.resolveId(context, "reel_viewer_header");
         View header = headerId == 0 ? null : root.findViewById(headerId);
         String known = visibleKnownUser(header != null ? header : root, true);
-        return known;
+        if (known != null) return known;
+        for (String idName : new String[]{"reel_viewer_profile_picture", "reel_viewer_header",
+                "reel_viewer_title_row_compose", "reel_viewer_title"}) {
+            int id = Hiders.resolveId(context, idName);
+            View v = id == 0 ? null : root.findViewById(id);
+            String fromDesc = descUser(v, 0);
+            if (fromDesc != null) return fromDesc;
+        }
+        return null;
+    }
+
+    /** A username read from the content descriptions under {@code v}, for Compose headers. */
+    private static String descUser(View v, int depth) {
+        if (v == null || depth > 6) return null;
+        CharSequence d = v.getContentDescription();
+        if (d != null) {
+            String s = d.toString().trim();
+            int apostrophe = s.indexOf('\'');
+            if (apostrophe < 0) apostrophe = s.indexOf('\u2019');
+            if (apostrophe > 0) s = s.substring(0, apostrophe);
+            String name = cleanUser(s);
+            if (name != null && MediaCatalog.knowsUser(name, true)) return name;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                String n = descUser(g.getChildAt(i), depth + 1);
+                if (n != null) return n;
+            }
+        }
+        return null;
     }
 
     /** The first on-screen text under {@code scope} that is an account with known media. */
@@ -330,6 +367,7 @@ public final class MagicTools {
     static final class WandView extends View {
         Mode mode;
         private final Drawable glyph;
+        private final Drawable search;
         private final Paint fallback = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         WandView(Context context) {
@@ -340,6 +378,8 @@ public final class MagicTools {
             setBackground(bg);
             glyph = Settings.igIcon(context, Color.WHITE, "instagram_sparkles_pano_outline_24",
                     "instagram_sparkles_outline_24", "instagram_stars_outline_24");
+            search = Settings.igIcon(context, Color.WHITE, "instagram_search_pano_outline_24",
+                    "instagram_search_outline_24");
             fallback.setColor(Color.WHITE);
             fallback.setStrokeWidth(Settings.dp(context, 2));
             fallback.setStyle(Paint.Style.STROKE);
@@ -348,7 +388,8 @@ public final class MagicTools {
             setOnClickListener(v -> {
                 Activity activity = Activities.forView(v);
                 if (activity == null || mode == null) return;
-                if (mode.story) showStorySheet(activity, mode.username, null);
+                if (mode.viewers) ViewerSearch.show(activity);
+                else if (mode.story) openStory(activity, mode.username);
                 else showReelSheet(activity, mode.username);
             });
         }
@@ -359,9 +400,10 @@ public final class MagicTools {
             int size = Settings.dp(getContext(), 22);
             int l = (getWidth() - size) / 2;
             int t = (getHeight() - size) / 2;
-            if (glyph != null) {
-                glyph.setBounds(l, t, l + size, t + size);
-                glyph.draw(canvas);
+            Drawable icon = mode != null && mode.viewers && search != null ? search : glyph;
+            if (icon != null) {
+                icon.setBounds(l, t, l + size, t + size);
+                icon.draw(canvas);
             } else {
                 canvas.drawLine(l, t + size, l + size, t, fallback);
                 canvas.drawCircle(l + size * 0.8f, t + size * 0.2f, size * 0.15f, fallback);
@@ -371,9 +413,24 @@ public final class MagicTools {
 
     // --- Sheets ---------------------------------------------------------------
 
+    /** The wand on a story: work out which story is on screen, then open its sheet. */
+    private static void openStory(Activity activity, String username) {
+        MediaCatalog.Item focus = MediaCatalog.recentStory(90_000L);
+        if (focus != null && username != null && focus.username != null
+                && !focus.username.equalsIgnoreCase(username)) {
+            focus = null;
+        }
+        if (username == null && focus != null) username = focus.username;
+        showStorySheet(activity, username, focus);
+    }
+
     private static void showStorySheet(Activity activity, String username, MediaCatalog.Item focus) {
-        List<MediaCatalog.Item> stories = MediaCatalog.storiesOf(username);
-        if (focus != null && !stories.contains(focus)) stories.add(focus);
+        List<MediaCatalog.Item> stories = username != null
+                ? MediaCatalog.storiesOf(username) : MediaCatalog.recentStories(12);
+        if (focus != null) {
+            stories.remove(focus);
+            stories.add(0, focus);
+        }
         String title = username == null ? "Stories" : "Stories de @" + username;
         showItemsSheet(activity, title, stories, true, focus);
     }
@@ -403,6 +460,8 @@ public final class MagicTools {
         heading.setTextColor(Settings.ON_SURFACE);
         card.addView(heading);
 
+        if (story) card.addView(AutoAdvance.switchRow(activity));
+
         ScrollView scroll = new ScrollView(activity);
         LinearLayout list = new LinearLayout(activity);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -420,18 +479,12 @@ public final class MagicTools {
         int index = 0;
         for (final MediaCatalog.Item item : items) {
             index++;
-            list.addView(itemRow(activity, dialog, item, story, index, item == focus));
+            list.addView(itemRow(activity, dialog, item, story, item == focus ? 0 : index, item == focus));
         }
 
         LinearLayout actions = new LinearLayout(activity);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.END);
-        if (story) {
-            actions.addView(textButton(activity, "Pausar story", v -> {
-                dialog.dismiss();
-                MAIN.postDelayed(() -> StoryPause.hold(activity), 300);
-            }));
-        }
         if (items.size() > 1) {
             actions.addView(textButton(activity, "Baixar tudo", v -> {
                 int n = 0;
@@ -489,7 +542,11 @@ public final class MagicTools {
             TextView who = new TextView(activity);
             who.setTextColor(Settings.ON_SURFACE_VARIANT);
             who.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-            who.setText((item.mentions.isEmpty() ? "Marcados: " : "Menções: ") + "toque para abrir");
+            int count = people.size();
+            String kind = item.mentions.isEmpty()
+                    ? (count == 1 ? "1 pessoa marcada" : count + " pessoas marcadas")
+                    : (count == 1 ? "1 menção" : count + " menções");
+            who.setText(kind + " \u00B7 toque no nome para abrir o perfil");
             who.setPadding(0, Settings.dp(activity, 6), 0, 0);
             row.addView(who);
             LinearLayout chips = new LinearLayout(activity);
@@ -523,9 +580,10 @@ public final class MagicTools {
         if (item.type == MediaCatalog.TYPE_CAROUSEL) kind = "Carrossel (" + item.children.size() + ")";
         else kind = item.isVideo() ? "Vídeo" : "Foto";
         StringBuilder sb = new StringBuilder();
-        sb.append(story ? "Story " + index : (item.reel ? "Reel" : "Post")).append(" · ").append(kind);
+        sb.append(story ? (index == 0 ? "Este story" : "Story " + index) : (item.reel ? "Reel" : "Post"))
+                .append(" · ").append(kind);
         if (item.takenAt > 0) sb.append(" · ").append(ago(item.takenAt));
-        if (!story && item.username != null) sb.append(" · @").append(item.username);
+        if (item.username != null && (!story || index != 0)) sb.append(" · @").append(item.username);
         return sb.toString();
     }
 
@@ -615,58 +673,6 @@ public final class MagicTools {
         } catch (Throwable t) {
             toast(context, "Falha ao baixar: " + t.getClass().getSimpleName());
             return false;
-        }
-    }
-
-    // --- Story pause ----------------------------------------------------------
-
-    /**
-     * Holds the story paused, the way a long press does, until the next touch.
-     * A real touch anywhere starts a new gesture, which cancels this one and lets
-     * the story play on.
-     */
-    static final class StoryPause {
-        private static WeakReference<View> pill = new WeakReference<>(null);
-
-        static void hold(Activity activity) {
-            try {
-                Window window = activity.getWindow();
-                final View decor = window == null ? null : window.getDecorView();
-                if (!(decor instanceof FrameLayout)) return;
-                final float x = decor.getWidth() / 2f;
-                final float y = decor.getHeight() / 2f;
-                final long downTime = SystemClock.uptimeMillis();
-                MotionEvent down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0);
-                decor.dispatchTouchEvent(down);
-                down.recycle();
-
-                final TextView resume = new TextView(activity);
-                resume.setText("\u25B6  Pausado: toque para continuar");
-                resume.setTextColor(Color.WHITE);
-                resume.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-                int h = Settings.dp(activity, 16);
-                int v = Settings.dp(activity, 10);
-                resume.setPadding(h, v, h, v);
-                resume.setBackground(Settings.roundedRect(0xCC000000, 24f, activity));
-                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                        Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-                lp.bottomMargin = Settings.dp(activity, 120);
-                ((FrameLayout) decor).addView(resume, lp);
-                pill = new WeakReference<>(resume);
-                resume.setOnClickListener(view -> release(decor, downTime, x, y));
-            } catch (Throwable ignored) { }
-        }
-
-        private static void release(View decor, long downTime, float x, float y) {
-            View p = pill.get();
-            if (p != null && p.getParent() instanceof ViewGroup) ((ViewGroup) p.getParent()).removeView(p);
-            try {
-                long now = SystemClock.uptimeMillis();
-                MotionEvent cancel = MotionEvent.obtain(downTime, now, MotionEvent.ACTION_CANCEL, x, y, 0);
-                decor.dispatchTouchEvent(cancel);
-                cancel.recycle();
-            } catch (Throwable ignored) { }
         }
     }
 
