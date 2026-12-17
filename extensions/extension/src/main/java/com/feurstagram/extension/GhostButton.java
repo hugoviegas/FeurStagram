@@ -68,11 +68,23 @@ final class GhostButton {
         }
     }
 
-    private static final class Keeper implements ViewTreeObserver.OnGlobalLayoutListener {
+    private static final class Keeper implements ViewTreeObserver.OnGlobalLayoutListener,
+            ViewTreeObserver.OnPreDrawListener {
         private final WeakReference<ViewGroup> root;
         private long last;
+        private GhostView overlay;
+        private WeakReference<View> overlayHeart = new WeakReference<>(null);
 
-        Keeper(ViewGroup root) { this.root = new WeakReference<>(root); }
+        Keeper(ViewGroup root) {
+            this.root = new WeakReference<>(root);
+            try { root.getViewTreeObserver().addOnPreDrawListener(this); } catch (Throwable ignored) { }
+        }
+
+        @Override
+        public boolean onPreDraw() {
+            try { placeOverlay(); } catch (Throwable ignored) { }
+            return true;
+        }
 
         @Override
         public void onGlobalLayout() {
@@ -82,47 +94,165 @@ final class GhostButton {
             try {
                 ViewGroup scope = root.get();
                 if (scope == null) return;
-                Context context = scope.getContext();
                 View window = scope.getRootView();
-                int containerId = Hiders.resolveId(context, "action_bar_buttons_container_right");
-                int heartId = Hiders.resolveId(context, "notification");
-                if (window == null || containerId == 0 || heartId == 0) return;
-                List<View> containers = new ArrayList<>();
-                MagicTools.collect(window, containerId, containers);
-                for (View c : containers) {
-                    if (!(c instanceof LinearLayout)) continue;
-                    LinearLayout row = (LinearLayout) c;
-                    View heart = row.findViewById(heartId);
-                    // Only the Home header holds the heart.
-                    if (heart == null || heart.getParent() != row) continue;
-                    GhostView ghost = null;
-                    for (int i = 0; i < row.getChildCount(); i++) {
-                        if (row.getChildAt(i) instanceof GhostView) ghost = (GhostView) row.getChildAt(i);
-                    }
-                    if (!enabled()) {
-                        if (ghost != null) row.removeView(ghost);
-                        continue;
-                    }
-                    if (ghost != null) continue;
-                    View model = heart.getVisibility() == View.VISIBLE && heart.getWidth() > 0 ? heart : null;
-                    if (model == null) {
-                        for (int i = 0; i < row.getChildCount(); i++) {
-                            View ch = row.getChildAt(i);
-                            if (ch.getVisibility() == View.VISIBLE && ch.getWidth() > 0) { model = ch; break; }
-                        }
-                    }
-                    if (model == null || !(model.getLayoutParams() instanceof LinearLayout.LayoutParams)) continue;
-                    ghost = new GhostView(context, tintOf(model));
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                            (LinearLayout.LayoutParams) model.getLayoutParams());
-                    lp.width = model.getWidth();
-                    lp.height = model.getHeight();
-                    row.addView(ghost, row.indexOfChild(heart), lp);
-                    VIEWS.add(new WeakReference<>(ghost));
+                if (window == null) return;
+                View heart = findHeart(scope.getContext(), window);
+                if (heart == null || !enabled()) {
+                    removeInline(window);
+                    hideOverlay();
+                    return;
+                }
+                if (insertInline(scope.getContext(), heart)) {
+                    hideOverlay();
+                } else {
+                    showOverlay(scope.getContext(), window, heart);
                 }
             } catch (Throwable ignored) {
                 // no ghost rather than no Instagram
             }
+        }
+
+        /** The Home header's notifications heart: by its id, else by its description. */
+        private View findHeart(Context context, View window) {
+            int top = window.getHeight() / 4;
+            int heartId = Hiders.resolveId(context, "notification");
+            if (heartId != 0) {
+                List<View> hearts = new ArrayList<>();
+                MagicTools.collect(window, heartId, hearts);
+                for (View h : hearts) if (inHeader(h, top)) return h;
+            }
+            int containerId = Hiders.resolveId(context, "action_bar_buttons_container_right");
+            if (containerId != 0) {
+                List<View> rows = new ArrayList<>();
+                MagicTools.collect(window, containerId, rows);
+                for (View r : rows) {
+                    View h = byDescription(r, 0);
+                    if (h != null && inHeader(h, top)) return h;
+                }
+            }
+            return null;
+        }
+
+        private static boolean inHeader(View v, int maxTop) {
+            if (v == null || !v.isShown() || v.getWidth() <= 0) return false;
+            int[] at = new int[2];
+            v.getLocationInWindow(at);
+            return at[1] >= 0 && at[1] < maxTop;
+        }
+
+        private static View byDescription(View v, int depth) {
+            if (v == null || depth > 8) return null;
+            CharSequence d = v.getContentDescription();
+            if (d != null) {
+                String s = d.toString().toLowerCase(java.util.Locale.ROOT);
+                if (s.contains("notifica") || s.contains("notification") || s.contains("atividade")
+                        || s.contains("activity")) {
+                    return v;
+                }
+            }
+            if (v instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) v;
+                for (int i = 0; i < g.getChildCount(); i++) {
+                    View f = byDescription(g.getChildAt(i), depth + 1);
+                    if (f != null) return f;
+                }
+            }
+            return null;
+        }
+
+        /** Put the ghost in the heart's own row, right before it, when that row is a horizontal LinearLayout. */
+        private boolean insertInline(Context context, View heart) {
+            View item = heart;
+            for (int depth = 0; depth < 4 && item != null; depth++) {
+                if (item.getParent() instanceof LinearLayout) {
+                    LinearLayout row = (LinearLayout) item.getParent();
+                    ViewGroup.LayoutParams rowLp = row.getLayoutParams();
+                    boolean grows = rowLp == null || rowLp.width == ViewGroup.LayoutParams.WRAP_CONTENT;
+                    if (row.getOrientation() == LinearLayout.HORIZONTAL && grows) {
+                        for (int i = 0; i < row.getChildCount(); i++) {
+                            if (row.getChildAt(i) instanceof GhostView) return true;
+                        }
+                        int w = item.getWidth() > 0 ? item.getWidth() : Settings.dp(context, 44);
+                        int h = item.getHeight() > 0 ? item.getHeight() : Settings.dp(context, 44);
+                        GhostView ghost = new GhostView(context, tintOf(heart));
+                        LinearLayout.LayoutParams lp = item.getLayoutParams() instanceof LinearLayout.LayoutParams
+                                ? new LinearLayout.LayoutParams((LinearLayout.LayoutParams) item.getLayoutParams())
+                                : new LinearLayout.LayoutParams(w, h);
+                        lp.width = w;
+                        lp.height = h;
+                        lp.weight = 0;
+                        row.addView(ghost, row.indexOfChild(item), lp);
+                        VIEWS.add(new WeakReference<>(ghost));
+                        return true;
+                    }
+                }
+                item = item.getParent() instanceof View ? (View) item.getParent() : null;
+            }
+            return false;
+        }
+
+        private void removeInline(View window) {
+            List<View> found = new ArrayList<>();
+            collectGhosts(window, found, 0);
+            for (View g : found) {
+                if (g != overlay && g.getParent() instanceof ViewGroup) ((ViewGroup) g.getParent()).removeView(g);
+            }
+        }
+
+        private void collectGhosts(View v, List<View> out, int depth) {
+            if (depth > 30) return;
+            if (v instanceof GhostView) out.add(v);
+            if (v instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) v;
+                for (int i = 0; i < g.getChildCount(); i++) collectGhosts(g.getChildAt(i), out, depth + 1);
+            }
+        }
+
+        /** Any other layout: float the ghost over the header, just left of the heart. */
+        private void showOverlay(Context context, View window, View heart) {
+            if (!(window instanceof android.widget.FrameLayout)) return;
+            android.widget.FrameLayout decor = (android.widget.FrameLayout) window;
+            if (overlay == null || overlay.getParent() != decor) {
+                if (overlay != null && overlay.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) overlay.getParent()).removeView(overlay);
+                }
+                overlay = new GhostView(context, tintOf(heart));
+                int size = heart.getHeight() > 0 ? heart.getHeight() : Settings.dp(context, 44);
+                android.widget.FrameLayout.LayoutParams lp =
+                        new android.widget.FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.START);
+                decor.addView(overlay, lp);
+                VIEWS.add(new WeakReference<>(overlay));
+            }
+            overlayHeart = new WeakReference<>(heart);
+            placeOverlay();
+        }
+
+        private void placeOverlay() {
+            if (overlay == null) return;
+            View heart = overlayHeart.get();
+            if (heart == null || !heart.isShown() || !enabled()) {
+                if (overlay.getVisibility() != View.GONE) overlay.setVisibility(View.GONE);
+                return;
+            }
+            int[] at = new int[2];
+            heart.getLocationInWindow(at);
+            android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) overlay.getLayoutParams();
+            int size = heart.getHeight() > 0 ? heart.getHeight() : lp.height;
+            int left = at[0] - size;
+            int top = at[1];
+            if (lp.leftMargin != left || lp.topMargin != top || lp.width != size) {
+                lp.leftMargin = left;
+                lp.topMargin = top;
+                lp.width = size;
+                lp.height = size;
+                overlay.setLayoutParams(lp);
+            }
+            if (overlay.getVisibility() != View.VISIBLE) overlay.setVisibility(View.VISIBLE);
+        }
+
+        private void hideOverlay() {
+            overlayHeart = new WeakReference<>(null);
+            if (overlay != null && overlay.getVisibility() != View.GONE) overlay.setVisibility(View.GONE);
         }
     }
 

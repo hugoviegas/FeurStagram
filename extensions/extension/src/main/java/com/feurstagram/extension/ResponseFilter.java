@@ -29,6 +29,11 @@ public final class ResponseFilter {
                 MediaCatalog.noteCdn(uri);
             }
         }
+        if (uri != null && (status == 429 || (status >= 400 && status < 500 && status != 404))
+                && MediaCatalog.isListPath(uri.getPath())) {
+            // Instagram asked to slow down: an automatic scroll waits before going on
+            AutoScroller.onThrottled();
+        }
         boolean hide = status >= 200 && status < 300 && Block.hidesResponse(uri);
         boolean capture = DebugBridge.shouldCapture(uri == null ? null : uri.getPath());
         // An opened reel's own request is followed to its end, see Block.awaitOpenedReels.

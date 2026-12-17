@@ -103,7 +103,8 @@ public final class MagicTools {
     /** Whether the response to {@code uri} should be read into the catalog. */
     static boolean catalogWanted(java.net.URI uri) {
         try {
-            return (wandEnabled() || copyMenuEnabled() || badgeEnabled()) && MediaCatalog.wants(uri);
+            return (wandEnabled() || copyMenuEnabled() || badgeEnabled() || PostMenu.enabled()
+                    || FollowSnapshot.enabled()) && MediaCatalog.wants(uri);
         } catch (Throwable t) {
             return false;
         }
@@ -124,7 +125,8 @@ public final class MagicTools {
     public static void setPrimaryClip(ClipboardManager clipboard, ClipData clip) {
         clipboard.setPrimaryClip(clip);
         try {
-            if (clip == null || clip.getItemCount() == 0 || !copyMenuEnabled()) return;
+            boolean forced = SystemClock.uptimeMillis() - forceUntil < 0;
+            if (clip == null || clip.getItemCount() == 0 || !(copyMenuEnabled() || forced)) return;
             CharSequence text = clip.getItemAt(0).getText();
             if (text == null) return;
             final String link = text.toString();
@@ -156,6 +158,41 @@ public final class MagicTools {
         }
     }
 
+    /** Until when a copied link opens the Magic sheet even with that switch off. */
+    private static volatile long forceUntil;
+
+    /** Press Instagram's own "Copy link" row so that the copied link opens the Magic sheet. */
+    static boolean clickCopyLink(View row) {
+        try {
+            View v = row;
+            for (int i = 0; i < 4 && v != null && !v.isClickable(); i++) {
+                v = v.getParent() instanceof View ? (View) v.getParent() : null;
+            }
+            if (v == null) return false;
+            forceUntil = SystemClock.uptimeMillis() + 3000;
+            return v.performClick();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** The Magic sheet for one feed post. */
+    static void showPostSheet(Activity activity, MediaCatalog.Item item) {
+        String title = item.username == null ? "Post" : "Post de @" + item.username;
+        showItemsSheet(activity, title, single(item), false, item);
+    }
+
+    /** Whether the Reels viewer is what is on screen. */
+    static boolean reelsOnScreen(Context context, View window) {
+        int pagerId = Hiders.resolveId(context, "clips_viewer_view_pager");
+        if (pagerId == 0 || window == null) return false;
+        List<View> pagers = new ArrayList<>();
+        collect(window, pagerId, pagers);
+        int min = window.getWidth() * 6 / 10;
+        for (View p : pagers) if (onScreen(p, min)) return true;
+        return false;
+    }
+
     private static List<MediaCatalog.Item> single(MediaCatalog.Item item) {
         List<MediaCatalog.Item> list = new ArrayList<>();
         list.add(item);
@@ -168,6 +205,7 @@ public final class MagicTools {
         private final WeakReference<ViewGroup> root;
         private WandView wand;
         private long lastRun;
+        private boolean tracked;
 
         Keeper(ViewGroup root) {
             this.root = new WeakReference<>(root);
@@ -196,6 +234,16 @@ public final class MagicTools {
                 Context context = scope.getContext();
                 updateWand(context, (FrameLayout) window);
                 if (badgeEnabled()) FollowBadge.update(context, window);
+                Activity activity = Activities.forView(scope);
+                if (activity != null) {
+                    if (!tracked) {
+                        tracked = true;
+                        PostMenu.track(activity);
+                    }
+                    PostMenu.update(activity, window);
+                    if (!reelsOnScreen(context, window)) AlwaysFullscreen.leftReels(activity);
+                    FollowSnapshot.update(activity, window);
+                }
             } catch (Throwable ignored) {
                 // a missing tool is fine; taking Instagram down is not
             }
@@ -212,11 +260,7 @@ public final class MagicTools {
                     ((ViewGroup) wand.getParent()).removeView(wand);
                 }
                 wand = new WandView(context);
-                int size = Settings.dp(context, 40);
-                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.END);
-                lp.topMargin = Settings.statusBarHeight(context) + Settings.dp(context, 84);
-                lp.rightMargin = Settings.dp(context, 12);
-                decor.addView(wand, lp);
+                decor.addView(wand, wandParams(context, decor));
             }
             boolean modeChanged = wand.mode == null || wand.mode.viewers != mode.viewers;
             wand.mode = mode;
@@ -224,6 +268,81 @@ public final class MagicTools {
             if (wand.getVisibility() != View.VISIBLE) wand.setVisibility(View.VISIBLE);
             if (decor.getChildAt(decor.getChildCount() - 1) != wand) wand.bringToFront();
         }
+    }
+
+    static final String KEY_WAND_POS = "magic_wand_pos";
+
+    /** Where the wand sits: where you left it, else top right under the header. */
+    static FrameLayout.LayoutParams wandParams(Context context, View decor) {
+        int size = Settings.dp(context, 40);
+        String saved = Config.getString(KEY_WAND_POS, "");
+        int w = decor.getWidth();
+        int h = decor.getHeight();
+        if (saved != null && saved.contains(",") && w > 0 && h > 0) {
+            try {
+                String[] parts = saved.split(",");
+                float fx = Float.parseFloat(parts[0]);
+                float fy = Float.parseFloat(parts[1]);
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.START);
+                lp.leftMargin = Math.max(0, Math.min(w - size, Math.round(fx * w)));
+                lp.topMargin = Math.max(0, Math.min(h - size, Math.round(fy * h)));
+                return lp;
+            } catch (Throwable ignored) { }
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.END);
+        lp.topMargin = Settings.statusBarHeight(context) + Settings.dp(context, 84);
+        lp.rightMargin = Settings.dp(context, 12);
+        return lp;
+    }
+
+    static void resetWandPosition() {
+        Config.putString(KEY_WAND_POS, "");
+        for (int i = KEEPERS.size() - 1; i >= 0; i--) {
+            Keeper k = KEEPERS.get(i).get();
+            if (k != null && k.wand != null && k.wand.getParent() instanceof View) {
+                k.wand.setLayoutParams(wandParams(k.wand.getContext(), (View) k.wand.getParent()));
+            }
+        }
+    }
+
+    static void hideWand(Context context) {
+        Config.setBlocked(KEY_WAND, false);
+        refreshAll();
+        toast(context, "Varinha escondida. Para ela voltar: Configurações do Hinsta \u203A Magic tools");
+    }
+
+    /** Long-press on the wand: put it back where it started, or hide it. */
+    private static void wandMenu(final Activity activity) {
+        final Dialog dialog = new Dialog(activity, android.R.style.Theme_Material_Dialog_NoActionBar);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Settings.roundedRect(Settings.SURFACE_CONTAINER, 28f, activity));
+        int pad = Settings.dp(activity, 20);
+        card.setPadding(pad, pad, pad, Settings.dp(activity, 12));
+        TextView heading = new TextView(activity);
+        heading.setText("\u2728  Varinha");
+        Settings.titleLarge(heading);
+        heading.setTextColor(Settings.ON_SURFACE);
+        card.addView(heading);
+        card.addView(note(activity, "Arraste a varinha para onde quiser. Toque duas vezes nela para ela voltar ao lugar."));
+        card.addView(textButton(activity, "Voltar ao lugar original", v -> {
+            resetWandPosition();
+            dialog.dismiss();
+        }));
+        card.addView(textButton(activity, "Esconder varinha", v -> {
+            dialog.dismiss();
+            hideWand(activity);
+        }));
+        card.addView(textButton(activity, "Fechar", v -> dialog.dismiss()));
+        dialog.setContentView(card);
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawableResource(android.R.color.transparent);
+            w.setLayout(Math.min(activity.getResources().getDisplayMetrics().widthPixels
+                    - Settings.dp(activity, 32), Settings.dp(activity, 420)), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        dialog.show();
     }
 
     /** What the wand acts on: the story or reel on screen, and whose it is. */
@@ -261,7 +380,12 @@ public final class MagicTools {
             collect(window, pagerId, pagers);
             for (View p : pagers) {
                 if (!onScreen(p, screenWidth * 6 / 10)) continue;
-                return new Mode(false, visibleKnownUser(p, false));
+                String user = visibleKnownUser(p, false);
+                if (user == null) {
+                    MediaCatalog.Item shown = MediaCatalog.recentMedia(60_000L);
+                    if (shown != null) user = shown.username;
+                }
+                return new Mode(false, user);
             }
         }
         return null;
@@ -385,13 +509,96 @@ public final class MagicTools {
             fallback.setStyle(Paint.Style.STROKE);
             setClickable(true);
             setContentDescription("Hinsta magic tools");
-            setOnClickListener(v -> {
-                Activity activity = Activities.forView(v);
-                if (activity == null || mode == null) return;
-                if (mode.viewers) ViewerSearch.show(activity);
-                else if (mode.story) openStory(activity, mode.username);
-                else showReelSheet(activity, mode.username);
-            });
+            slop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
+        }
+
+        private final int slop;
+        private float downX, downY;
+        private int startLeft, startTop;
+        private boolean dragging;
+        private boolean longPressed;
+        private long lastTapAt;
+        private final Runnable longPress = () -> {
+            longPressed = true;
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            Activity a = Activities.forView(this);
+            if (a != null) wandMenu(a);
+        };
+        private final Runnable singleTap = this::open;
+
+        private void open() {
+            Activity activity = Activities.forView(this);
+            if (activity == null || mode == null) return;
+            if (mode.viewers) ViewerSearch.show(activity);
+            else if (mode.story) openStory(activity, mode.username);
+            else showReelSheet(activity, mode.username);
+        }
+
+        @Override
+        public boolean onTouchEvent(android.view.MotionEvent e) {
+            if (!(getParent() instanceof View)) return super.onTouchEvent(e);
+            View parent = (View) getParent();
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN: {
+                    downX = e.getRawX();
+                    downY = e.getRawY();
+                    startLeft = getLeft();
+                    startTop = getTop();
+                    dragging = false;
+                    longPressed = false;
+                    MAIN.postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout());
+                    setPressed(true);
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_MOVE: {
+                    float dx = e.getRawX() - downX;
+                    float dy = e.getRawY() - downY;
+                    if (!dragging && !longPressed && Math.hypot(dx, dy) > slop) {
+                        dragging = true;
+                        MAIN.removeCallbacks(longPress);
+                    }
+                    if (dragging) {
+                        int size = getWidth();
+                        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.START);
+                        lp.leftMargin = Math.max(0, Math.min(parent.getWidth() - size, Math.round(startLeft + dx)));
+                        lp.topMargin = Math.max(0, Math.min(parent.getHeight() - size, Math.round(startTop + dy)));
+                        setLayoutParams(lp);
+                    }
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_UP: {
+                    MAIN.removeCallbacks(longPress);
+                    setPressed(false);
+                    if (dragging) {
+                        if (getLayoutParams() instanceof FrameLayout.LayoutParams && parent.getWidth() > 0) {
+                            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) getLayoutParams();
+                            Config.putString(KEY_WAND_POS, (lp.leftMargin / (float) parent.getWidth()) + ","
+                                    + (lp.topMargin / (float) parent.getHeight()));
+                        }
+                    } else if (!longPressed) {
+                        long now = SystemClock.uptimeMillis();
+                        if (now - lastTapAt < 300) {
+                            // double tap: back to where it started
+                            MAIN.removeCallbacks(singleTap);
+                            lastTapAt = 0;
+                            resetWandPosition();
+                            toast(getContext(), "Varinha de volta ao lugar");
+                        } else {
+                            lastTapAt = now;
+                            MAIN.postDelayed(singleTap, 300);
+                        }
+                    }
+                    dragging = false;
+                    return true;
+                }
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    MAIN.removeCallbacks(longPress);
+                    setPressed(false);
+                    dragging = false;
+                    return true;
+                default:
+                    return true;
+            }
         }
 
         @Override
@@ -435,11 +642,25 @@ public final class MagicTools {
         showItemsSheet(activity, title, stories, true, focus);
     }
 
-    private static void showReelSheet(Activity activity, String username) {
-        List<MediaCatalog.Item> reels = MediaCatalog.postsOf(username, true);
+    static void showReelSheet(Activity activity, String username) {
+        // the reel playing now is the one whose video Instagram fetched last
+        MediaCatalog.Item focus = MediaCatalog.recentMedia(90_000L);
+        if (focus != null && username != null && focus.username != null
+                && !focus.username.equalsIgnoreCase(username)) {
+            MediaCatalog.Item own = MediaCatalog.lastShownOf(username);
+            focus = own != null ? own : focus;
+        }
+        if (username == null && focus != null) username = focus.username;
+        List<MediaCatalog.Item> reels = username != null
+                ? MediaCatalog.postsOf(username, true) : new ArrayList<>();
+        if (reels.isEmpty()) reels = MediaCatalog.recentPosts(12, true);
+        if (focus != null) {
+            reels.remove(focus);
+            reels.add(0, focus);
+        }
         if (reels.size() > 12) reels = new ArrayList<>(reels.subList(0, 12));
         String title = username == null ? "Reels" : "Reels de @" + username;
-        showItemsSheet(activity, title, reels, false, null);
+        showItemsSheet(activity, title, reels, false, focus);
     }
 
     /** The Magic sheet: one row per media, with download and mentions. */
@@ -493,6 +714,12 @@ public final class MagicTools {
                 dialog.dismiss();
             }));
         }
+        if (wandEnabled()) {
+            actions.addView(textButton(activity, "Esconder varinha", v -> {
+                dialog.dismiss();
+                hideWand(activity);
+            }));
+        }
         actions.addView(textButton(activity, "Fechar", v -> dialog.dismiss()));
         LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -535,6 +762,32 @@ public final class MagicTools {
             toast(activity, n == 0 ? "Nada para baixar" : "Baixando " + n + " arquivo(s)");
         }));
         row.addView(top);
+
+        if (item.children.size() > 1) {
+            TextView pick = new TextView(activity);
+            pick.setTextColor(Settings.ON_SURFACE_VARIANT);
+            pick.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            pick.setText("Baixar só uma imagem: toque no número");
+            pick.setPadding(0, Settings.dp(activity, 6), 0, 0);
+            row.addView(pick);
+            android.widget.HorizontalScrollView strip = new android.widget.HorizontalScrollView(activity);
+            strip.setHorizontalScrollBarEnabled(false);
+            LinearLayout numbers = new LinearLayout(activity);
+            numbers.setOrientation(LinearLayout.HORIZONTAL);
+            int i = 0;
+            for (final MediaCatalog.Item child : item.children) {
+                final int slide = ++i;
+                if (child.username == null) child.username = item.username;
+                if (child.code == null) child.code = item.code;
+                String text = (child.isVideo() ? "\u25B6 " : "") + slide;
+                numbers.addView(textButton(activity, text, v -> {
+                    boolean ok = download(activity, child, slide);
+                    toast(activity, ok ? "Baixando a imagem " + slide : "Nada para baixar");
+                }));
+            }
+            strip.addView(numbers);
+            row.addView(strip);
+        }
 
         Set<String> people = new LinkedHashSet<>(item.mentions);
         people.addAll(item.tagged);
@@ -580,7 +833,8 @@ public final class MagicTools {
         if (item.type == MediaCatalog.TYPE_CAROUSEL) kind = "Carrossel (" + item.children.size() + ")";
         else kind = item.isVideo() ? "Vídeo" : "Foto";
         StringBuilder sb = new StringBuilder();
-        sb.append(story ? (index == 0 ? "Este story" : "Story " + index) : (item.reel ? "Reel" : "Post"))
+        sb.append(story ? (index == 0 ? "Este story" : "Story " + index)
+                : (index == 0 ? (item.reel ? "Este reel" : "Este post") : (item.reel ? "Reel" : "Post")))
                 .append(" · ").append(kind);
         if (item.takenAt > 0) sb.append(" · ").append(ago(item.takenAt));
         if (item.username != null && (!story || index != 0)) sb.append(" · @").append(item.username);
