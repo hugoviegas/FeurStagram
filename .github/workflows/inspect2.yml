@@ -12,17 +12,25 @@ jobs:
           set -euo pipefail
           mkdir -p in && curl -fsSL --retry 3 -o in/ig.apks "https://drive.usercontent.google.com/download?id=1RdlBdI9YizFHW2alTtxr2HhKuvfP-CwH&export=download&confirm=t"
           cd in && unzip -o -q ig.apks base.apk && mkdir -p ../dex && cd ../dex && unzip -o -q ../in/base.apk 'classes*.dex'
-      - name: Search
+      - name: Dump
         run: |
           set -uo pipefail
           export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           dexdump="$(ls -t "$ANDROID_HOME"/build-tools/*/dexdump | head -1)"
-          for d in dex/classes*.dex; do
-            "$dexdump" -d "$d" 2>/dev/null | awk -v F="$d" '
+          "$dexdump" -d dex/classes3.dex > c3.txt 2>/dev/null
+          echo "=== 07Pa around disable_story_autoplay"
+          grep -n "disable_story_autoplay" c3.txt | head
+          n=$(grep -n '"disable_story_autoplay"' c3.txt | head -1 | cut -d: -f1)
+          sed -n "$((n-6)),$((n+14))p" c3.txt | cut -c40-200
+          f=$(sed -n "$((n)),$((n+14))p" c3.txt | grep -oE "LX/07Pa;\.[A-Za-z0-9_]+:Z" | head -1)
+          echo "FIELD=$f"
+          for d in dex/classes*.dex; do "$dexdump" -d "$d" 2>/dev/null | awk -v F="$d" -v P="$f" '
               /^  Class descriptor/ {cls=$4}
-              /^    #[0-9]+ *: *\(in / {m=$0}
               /name *:/ {nm=$3}
-              /type *: *.\(/ {sig=$3}
-              /const-string.*"[^"]*([Aa]uto_?[Aa]dvance|autoadvance|auto advance|advance_to_next|onProgressComplete|reel_viewer_auto|story_autoplay|auto_play_next)/ {print F" "cls" "nm" "sig" :: "$0}
-            '
-          done | sed -E 's/^ +//' | cut -c1-400 | sort -u | head -300
+              index($0,P) && /iget-boolean/ {print F" "cls" "nm" :: "substr($0,40,140)}'; done | sort -u | head -40
+          echo "=== 0CVo toString"
+          "$dexdump" -d dex/classes5.dex > c5.txt 2>/dev/null
+          awk '/Class descriptor  : .LX\/0CVo;/{on=1} on&&/const-string/{print substr($0,60,140)} on&&/Class descriptor/&&!/0CVo/{on=0}' c5.txt | head -60
+          echo "=== 089L"
+          "$dexdump" -d dex/classes7.dex > c7.txt 2>/dev/null
+          awk '/Class descriptor  : .LX\/089L;/{on=1} on&&/Class descriptor/&&!/089L/{on=0} on' c7.txt | cut -c40-220 | head -250
