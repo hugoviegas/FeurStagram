@@ -18,16 +18,37 @@ jobs:
           export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           dexdump="$(ls -t "$ANDROID_HOME"/build-tools/*/dexdump | head -1)"
           for d in dex/classes*.dex; do "$dexdump" -d "$d" > "$d.txt" 2>/dev/null; done
-          echo "=== classes 0C57 0G54 ==="
-          for d in dex/*.txt; do
-            awk '/^Class #/{p=0} /Class descriptor *: .LX\/0C57;.|Class descriptor *: .LX\/0G54;./{p=1} p' "$d" | grep -E "Class descriptor|name *:|type *:|invoke|iget|const-string|new-instance|packed|sparse|^\s+0x" | cut -c1-260 | head -400
-          done
-          echo "=== methods taking ActionSource ==="
-          for d in dex/*.txt; do
-            awk -v F="$d" '/Class descriptor/{cls=$4} /name *:/{nm=$3} /type *: *.\(.*ClipsGesturesLogger\$Companion\$ActionSource/{print F" "cls" "nm" "$3}' "$d"
-          done | sort -u | head -80
-          echo "=== callers of ActionSource methods with ClipsItem ==="
-          for d in dex/*.txt; do
-            grep -n "ClipsGesturesLogger\$Companion\$ActionSource;Lcom/instagram/clips/model/ClipsItem;)V" "$d" | cut -c1-250 | head -30
-          done
+          cat > find.py <<'PY'
+          import re,sys,glob
+          want={'LX/0C57;':'handleFullscreenViewEnable','LX/0G54;':'handleFullscreenViewDismiss'}
+          for f in glob.glob('dex/*.txt'):
+              cls=None; meth=None; buf=[]
+              for line in open(f,errors='replace'):
+                  m=re.search(r"Class descriptor\s*:\s*'([^']+)'",line)
+                  if m: cls=m.group(1)
+                  if cls in want:
+                      buf.append(line.rstrip()[:240])
+              if buf:
+                  txt=buf
+                  # print init region around the string and the whole invoke
+                  out=[]
+                  for j,l in enumerate(txt):
+                      if want.get(cls if False else '', '') : pass
+                  print('#####',f,len(txt))
+                  for l in txt:
+                      if 'packed-switch' in l or 'invoke' in l or 'const-string' in l or 'name' in l or 'type' in l or 'iget' in l or 'return' in l or 'check-cast' in l or 'goto' in l or 'if-' in l or '[' in l[:60]:
+                          print(l)
+          PY
+          sed -i 's/^          //' find.py
+          python3 find.py > out.txt
+          grep -n "handleFullscreenView" out.txt
+          wc -l out.txt
+          echo ===== FULL
+          awk '/##### /{print} /X.0G54.invoke:\(Ljava\/lang\/Object;Ljava\/lang\/Object;\)/{p=1} p&&/name *:/{p=0} p' out.txt | head -500
+          echo ===== 0C57 invoke1
+          awk '/X.0C57.invoke:\(Ljava\/lang\/Object;\)Ljava/{p=1} p&&/name *:/{p=0} p' out.txt | head -900
+          echo ===== 0G54 init
+          awk '/X.0G54.<init>/{p=1} p&&/name *:/{p=0} p' out.txt | head -200
+          echo ===== 0C57 init switch data
+          grep -n "0C57.<init>" -A3 out.txt | head
           true
