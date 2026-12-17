@@ -1091,10 +1091,13 @@ public final class UpdateChecker implements Runnable {
                     session.fsync(out);
                 }
 
+                setStatus("Saving a copy in Downloads…");
+                Uri saved = saveToDownloads(app, apk, release);
+
                 setStatus("Waiting for Android's install prompt…");
 
                 String action = INSTALL_ACTION + "." + sessionId;
-                registerInstallReceiver(app, action, apk);
+                registerInstallReceiver(app, action, apk, sessionId, saved);
 
                 Intent intent = new Intent(action).setPackage(app.getPackageName());
                 int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT;
@@ -1107,6 +1110,7 @@ public final class UpdateChecker implements Runnable {
                 committed = true;
                 // The card's job ends here: Android's own confirmation takes over.
                 finish();
+                watchInstallPrompt(app, sessionId, saved);
             } catch (Throwable t) {
                 if (session != null) {
                     try {
@@ -1154,7 +1158,8 @@ public final class UpdateChecker implements Runnable {
      * the first install had already succeeded, reporting a failure for an APK that
      * was no longer there.
      */
-    private static void registerInstallReceiver(Context app, String action, File apk) {
+    private static void registerInstallReceiver(Context app, String action, File apk,
+                                                final int sessionId, final Uri saved) {
         BroadcastReceiver receiver = new BroadcastReceiver() {
             private boolean promptShown;
 
@@ -1166,11 +1171,8 @@ public final class UpdateChecker implements Runnable {
                     Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
                     if (confirm == null) return;
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    try {
-                        c.startActivity(confirm);
-                        promptShown = true;
-                    } catch (Throwable ignored) {
-                    }
+                    pendingConfirm = confirm;
+                    promptShown = launchConfirm(c, confirm);
                     return;
                 }
                 // Terminal status: clean up.
@@ -1178,6 +1180,9 @@ public final class UpdateChecker implements Runnable {
                     c.unregisterReceiver(this);
                 } catch (Throwable ignored) {
                 }
+                settledSession = sessionId;
+                pendingConfirm = null;
+                cancelInstallNotification(c);
                 updateInFlight = false;
                 apk.delete();
                 if (statusCode == PackageInstaller.STATUS_SUCCESS) return;
@@ -1196,6 +1201,173 @@ public final class UpdateChecker implements Runnable {
             app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
         } else {
             app.registerReceiver(receiver, filter);
+        }
+    }
+
+    // --- Getting the install prompt on screen -------------------------------
+
+    private static final int INSTALL_NOTIFICATION_ID = 0x4645_5553;
+    private static volatile Intent pendingConfirm;
+    private static volatile int settledSession = -1;
+
+    /**
+     * Start Android's install confirmation from the activity on screen when there is
+     * one: a start from the application context can be dropped silently while the
+     * app is between screens, which left the update waiting for a third tap.
+     */
+    private static boolean launchConfirm(Context c, Intent confirm) {
+        Activity front = foregroundActivity.get();
+        if (front != null && !front.isFinishing()) {
+            try {
+                front.startActivity(confirm);
+                return true;
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            c.getApplicationContext().startActivity(confirm);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Android's prompt covers the app and pauses it. If the app is still in front a
+     * few seconds after the install was handed over, the prompt did not come up: try
+     * once more, then open the copy saved in Downloads, which goes straight to
+     * Android's installer. A notification stays as a last way in.
+     */
+    private static void watchInstallPrompt(final Context app, final int sessionId, final Uri saved) {
+        final Handler ui = new Handler(Looper.getMainLooper());
+        ui.postDelayed(new Runnable() {
+            int round;
+
+            @Override
+            public void run() {
+                if (settledSession == sessionId || !sessionAlive(app, sessionId)) return;
+                Activity front = foregroundActivity.get();
+                if (front == null) {
+                    // Something covers the app, most likely the prompt. Look again later.
+                    if (++round < 20) ui.postDelayed(this, 3000);
+                    return;
+                }
+                round++;
+                Intent confirm = pendingConfirm;
+                if (round == 1 && confirm != null && launchConfirm(front, confirm)) {
+                    ui.postDelayed(this, 3500);
+                    return;
+                }
+                if (saved != null && openSavedApk(front, saved)) {
+                    showInstallNotification(app, saved);
+                    return;
+                }
+                if (round < 3) ui.postDelayed(this, 3500);
+                else showInstallNotification(app, saved);
+            }
+        }, 4000);
+    }
+
+    private static boolean sessionAlive(Context app, int sessionId) {
+        try {
+            return app.getPackageManager().getPackageInstaller().getSessionInfo(sessionId) != null;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static Intent installIntent(Uri saved) {
+        Intent view = new Intent(Intent.ACTION_VIEW);
+        view.setDataAndType(saved, "application/vnd.android.package-archive");
+        view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        return view;
+    }
+
+    private static boolean openSavedApk(Context context, Uri saved) {
+        try {
+            context.startActivity(installIntent(saved));
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** "Tap to install" in the shade, opening the Downloads copy (or the session's prompt). */
+    private static void showInstallNotification(Context app, Uri saved) {
+        try {
+            Intent target = saved != null ? installIntent(saved) : pendingConfirm;
+            if (target == null) return;
+            NotificationManager manager = app.getSystemService(NotificationManager.class);
+            if (manager == null) return;
+            String channelId = "feurstagram_update_ready";
+            Notification.Builder builder;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                manager.createNotificationChannel(new NotificationChannel(channelId,
+                        "Hinsta update ready", NotificationManager.IMPORTANCE_HIGH));
+                builder = new Notification.Builder(app, channelId);
+            } else {
+                builder = new Notification.Builder(app);
+            }
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+            builder.setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setContentTitle("Atualização do Hinsta pronta")
+                    .setContentText("Toque para instalar")
+                    .setAutoCancel(true)
+                    .setContentIntent(PendingIntent.getActivity(app, 0x4653, target, flags));
+            manager.notify(INSTALL_NOTIFICATION_ID, builder.build());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void cancelInstallNotification(Context c) {
+        try {
+            NotificationManager manager = c.getSystemService(NotificationManager.class);
+            if (manager != null) manager.cancel(INSTALL_NOTIFICATION_ID);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Copy the downloaded APK to the phone's Downloads/Hinsta folder, so it can also
+     * be installed from a file manager. Replaces an earlier copy with the same name.
+     * Needs Android 10+ (no storage permission there); returns null otherwise.
+     */
+    private static Uri saveToDownloads(Context app, File apk, Release release) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null;
+        try {
+            String version = release.tag == null ? "update" : release.tag.replaceFirst("^v", "");
+            boolean clone = release.label != null && release.label.toLowerCase(Locale.ROOT).contains("clone");
+            String name = ("hinsta-" + version + (clone ? "-clone" : "") + ".apk").replaceAll("[^A-Za-z0-9._-]", "_");
+            android.content.ContentResolver resolver = app.getContentResolver();
+            Uri collection = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            try {
+                resolver.delete(collection, android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                        new String[] {name});
+            } catch (Throwable ignored) {
+            }
+            android.content.ContentValues values = new android.content.ContentValues();
+            values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+            values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive");
+            values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Hinsta");
+            values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri uri = resolver.insert(collection, values);
+            if (uri == null) return null;
+            try (InputStream in = new FileInputStream(apk);
+                 OutputStream out = resolver.openOutputStream(uri)) {
+                if (out == null) throw new IllegalStateException("no output");
+                byte[] buffer = new byte[131072];
+                int n;
+                while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+            } catch (Throwable t) {
+                resolver.delete(uri, null, null);
+                return null;
+            }
+            values.clear();
+            values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+            resolver.update(uri, values, null, null);
+            return uri;
+        } catch (Throwable t) {
+            return null;
         }
     }
 
