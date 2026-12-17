@@ -18,37 +18,10 @@ jobs:
           export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           dexdump="$(ls -t "$ANDROID_HOME"/build-tools/*/dexdump | head -1)"
           for d in dex/classes*.dex; do "$dexdump" -d "$d" > "$d.txt" 2>/dev/null; done
-          cat > find.py <<'PY'
-          import re,sys,glob
-          want={'LX/0C57;':'handleFullscreenViewEnable','LX/0G54;':'handleFullscreenViewDismiss'}
-          for f in glob.glob('dex/*.txt'):
-              cls=None; meth=None; buf=[]
-              for line in open(f,errors='replace'):
-                  m=re.search(r"Class descriptor\s*:\s*'([^']+)'",line)
-                  if m: cls=m.group(1)
-                  if cls in want:
-                      buf.append(line.rstrip()[:240])
-              if buf:
-                  txt=buf
-                  # print init region around the string and the whole invoke
-                  out=[]
-                  for j,l in enumerate(txt):
-                      if want.get(cls if False else '', '') : pass
-                  print('#####',f,len(txt))
-                  for l in txt:
-                      if 'packed-switch' in l or 'invoke' in l or 'const-string' in l or 'name' in l or 'type' in l or 'iget' in l or 'return' in l or 'check-cast' in l or 'goto' in l or 'if-' in l or '[' in l[:60]:
-                          print(l)
-          PY
-          sed -i 's/^          //' find.py
-          python3 find.py > out.txt
-          grep -n "handleFullscreenView" out.txt
-          wc -l out.txt
-          echo ===== FULL
-          awk '/##### /{print} /X.0G54.invoke:\(Ljava\/lang\/Object;Ljava\/lang\/Object;\)/{p=1} p&&/name *:/{p=0} p' out.txt | head -500
-          echo ===== 0C57 invoke1
-          awk '/X.0C57.invoke:\(Ljava\/lang\/Object;\)Ljava/{p=1} p&&/name *:/{p=0} p' out.txt | head -900
-          echo ===== 0G54 init
-          awk '/X.0G54.<init>/{p=1} p&&/name *:/{p=0} p' out.txt | head -200
-          echo ===== 0C57 init switch data
-          grep -n "0C57.<init>" -A3 out.txt | head
+          for c in 0G54 0C57; do
+            echo "===== CLASS $c"
+            for d in dex/*.txt; do
+              awk -v C="'LX/$c;'" '/^Class #/{p=0} $0 ~ ("Class descriptor *: " C){p=1} p' "$d" | grep -vE "^\s*$|catches|positions|locals|0x[0-9a-f]+ line=" | cut -c1-200 | head -1800
+            done
+          done
           true
