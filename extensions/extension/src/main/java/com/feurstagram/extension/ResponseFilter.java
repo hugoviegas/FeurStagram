@@ -27,8 +27,11 @@ public final class ResponseFilter {
         boolean capture = DebugBridge.shouldCapture(uri == null ? null : uri.getPath());
         // An opened reel's own request is followed to its end, see Block.awaitOpenedReels.
         boolean openedReel = uri != null && Block.isOpenedReel(uri);
-        if (hide || capture || openedReel || DebugBridge.isNetworkTraceEnabled()) {
+        // Magic tools read media and friendship data from the responses Instagram gets anyway.
+        boolean catalog = status >= 200 && status < 300 && MagicTools.catalogWanted(uri);
+        if (hide || capture || openedReel || catalog || DebugBridge.isNetworkTraceEnabled()) {
             State state = new State(uri, status, hide);
+            if (catalog) state.catalog = new java.io.ByteArrayOutputStream(16 * 1024);
             state.uri = uri;
             state.waitForOpenedReel = hide && Block.isReelChaining(uri);
             if (capture) state.capture = new java.io.ByteArrayOutputStream();
@@ -50,6 +53,20 @@ public final class ResponseFilter {
             ByteBuffer copy = body.duplicate();
             while (copy.hasRemaining()) state.capture.write(copy.get());
         }
+        if (state.catalog != null) {
+            try {
+                if (state.catalog.size() + body.remaining() > MediaCatalog.MAX_BODY) {
+                    state.catalog = null;
+                } else {
+                    ByteBuffer copy = body.duplicate();
+                    byte[] chunk = new byte[copy.remaining()];
+                    copy.get(chunk);
+                    state.catalog.write(chunk, 0, chunk.length);
+                }
+            } catch (Throwable t) {
+                state.catalog = null;
+            }
+        }
         ByteBuffer delivered = state.filter == null ? body : state.filter.filter(body);
         state.delivered += delivered.remaining();
         return delivered;
@@ -62,6 +79,9 @@ public final class ResponseFilter {
         State state = RESPONSES.remove(dispatcher);
         if (state != null && state.uri != null && Block.isOpenedReel(state.uri)) Block.openedReelDone(state.uri);
         if (state != null && state.capture != null) DebugBridge.saveCapture(state.path, state.capture.toByteArray());
+        if (state != null && state.catalog != null && "complete".equals(event)) {
+            MediaCatalog.ingest(state.path, state.catalog.toByteArray());
+        }
         if (state != null && "complete".equals(event)) {
             DebugBridge.recordResponse(state.path, state.status, state.received, state.delivered,
                     state.filter == null ? 0 : state.filter.removed);
@@ -80,6 +100,7 @@ public final class ResponseFilter {
         final JsonContentFilter filter;
         long received, delivered;
         java.io.ByteArrayOutputStream capture;
+        java.io.ByteArrayOutputStream catalog;
         URI uri;
         boolean waitForOpenedReel;
         State(URI uri, int status, boolean hide) {
