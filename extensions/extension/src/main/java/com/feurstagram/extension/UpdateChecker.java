@@ -74,11 +74,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class UpdateChecker implements Runnable {
 
-    private static final String REPO = "jean-voila/Feurstagram";
+    private static final String REPO = "hugoviegas/FeurStagram";
     private static final String LATEST_API = "https://api.github.com/repos/" + REPO + "/releases/latest";
     private static final String LATEST_PAGE = "https://github.com/" + REPO + "/releases/latest";
     private static final String RELEASE_BY_TAG = "https://api.github.com/repos/" + REPO + "/releases/tags/";
-    private static final String USER_AGENT = "Feurstagram-UpdateCheck";
+    private static final String USER_AGENT = "Hinsta-UpdateCheck";
 
     /** A dismissed release comes back as a reminder card every this many launches. */
     private static final int REMINDER_EVERY = 2;

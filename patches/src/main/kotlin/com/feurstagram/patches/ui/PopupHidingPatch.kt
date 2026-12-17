@@ -8,6 +8,7 @@ import com.feurstagram.patches.shared.Constants.COMPATIBILITY_INSTAGRAM
 import com.feurstagram.patches.shared.Constants.EXTENSION
 
 private const val TOASTS_CLASS = "Lcom/feurstagram/extension/Toasts;"
+private const val PERMISSION_PROMPTS_CLASS = "Lcom/feurstagram/extension/PermissionPrompts;"
 
 // Instagram shows its rounded "IGToast" pill through a single android.widget.Toast
 // subclass that overrides show() to log and then call super. That override is the
@@ -61,7 +62,7 @@ val popupHidingPatch = bytecodePatch(
                 0,
                 """
                     const-string v0, "$permission"
-                    invoke-static { v0 }, $TOASTS_CLASS->shouldSuppressPermission(Ljava/lang/String;)Z
+                    invoke-static { v0 }, $PERMISSION_PROMPTS_CLASS->shouldSuppressPrompt(Ljava/lang/String;)Z
                     move-result v0
                     if-eqz v0, :show
                     $suppressed

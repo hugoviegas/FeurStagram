@@ -12,9 +12,18 @@ on:
         description: "Link to the Instagram .apks/.apkm/.xapk/.apk (Google Drive share links work if shared with 'anyone with the link')"
         required: true
         type: string
+      notes:
+        description: "Notas da versão (opcional): o que mudou nesta build"
+        required: false
+        type: string
+      publish:
+        description: "Publicar como release (o botão Check for updates do app encontra ela)"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
-  contents: read
+  contents: write
   packages: read
 
 env:
@@ -92,21 +101,41 @@ jobs:
           gh release download "V${APKEDITOR_VERSION}" -R REAndroid/APKEditor \
             -p "APKEditor-${APKEDITOR_VERSION}.jar" -D tools/
 
-      - name: Restore signing key (optional)
-        env:
-          KEYSTORE_B64: ${{ secrets.FEURSTAGRAM_KEYSTORE_B64 }}
+      # The in-app updater compares Instagram's version plus this build number,
+      # so a new Hinsta build on the same Instagram version counts as an update.
+      - name: Stamp the Hinsta build number
         run: |
-          if [ -n "${KEYSTORE_B64:-}" ]; then
+          set -euo pipefail
+          f=extensions/extension/src/main/java/com/feurstagram/extension/BuildInfo.java
+          sed -i "s/static final int BUILD = 0;/static final int BUILD = ${GITHUB_RUN_NUMBER};/" "$f"
+          grep -q "BUILD = ${GITHUB_RUN_NUMBER};" "$f"
+
+      # Signing key: the same two secrets as Htube (KEYSTORE_B64, KEYSTORE_PASSWORD)
+      # or the FEURSTAGRAM_* names. Its alias is read from the keystore. Without a
+      # fixed key the APK gets a throwaway key and is not published, because an
+      # update signed with another key cannot install over the app.
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 || secrets.FEURSTAGRAM_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASSWORD || secrets.FEURSTAGRAM_KEYSTORE_PASS }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_B64:-}" ] && [ -n "${KEYSTORE_PASS:-}" ]; then
             echo "$KEYSTORE_B64" | base64 -d > feurstagram.keystore
-            echo "Using the repository keystore."
+            alias="$(keytool -list -keystore feurstagram.keystore -storepass "$KEYSTORE_PASS" 2>/dev/null \
+              | grep -E 'PrivateKeyEntry' | head -1 | cut -d, -f1)"
+            [ -n "$alias" ] || { echo "::error::Could not read the keystore with that password."; exit 1; }
+            echo "FEURSTAGRAM_KEY_ALIAS=$alias" >> "$GITHUB_ENV"
+            echo "HAS_FIXED_KEY=1" >> "$GITHUB_ENV"
+            echo "Using the repository keystore (alias $alias)."
           else
-            echo "No FEURSTAGRAM_KEYSTORE_B64 secret: the APK will be signed with a throwaway key."
+            echo "HAS_FIXED_KEY=0" >> "$GITHUB_ENV"
+            echo "::warning::No KEYSTORE_B64/KEYSTORE_PASSWORD secrets: throwaway key, and no release is published."
           fi
 
       - name: Build (normal and clone)
         env:
-          FEURSTAGRAM_KEYSTORE_PASS: ${{ secrets.FEURSTAGRAM_KEYSTORE_PASS }}
-          FEURSTAGRAM_KEY_PASS: ${{ secrets.FEURSTAGRAM_KEY_PASS }}
+          FEURSTAGRAM_KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASSWORD || secrets.FEURSTAGRAM_KEYSTORE_PASS }}
         run: |
           set -euo pipefail
           export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -116,6 +145,40 @@ jobs:
           ./build.sh "$input"
           ./build.sh "$input" --clone
           ls -la hinsta*.apk
+
+      - name: Name the APKs after the version
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          aapt2="$(ls -t "$ANDROID_HOME"/build-tools/*/aapt2 | head -1)"
+          ig="$("$aapt2" dump badging hinsta.apk | sed -nE "s/.*versionName='([^']+)'.*/\1/p" | head -1)"
+          [ -n "$ig" ] || { echo "::error::Could not read the Instagram version."; exit 1; }
+          version="${ig}.${GITHUB_RUN_NUMBER}"
+          tag="v${version//./-}"
+          mkdir -p release
+          cp hinsta.apk "release/hinsta-${version}.apk"
+          cp hinsta-clone.apk "release/hinsta-${version}-clone.apk"
+          echo "HINSTA_VERSION=$version" >> "$GITHUB_ENV"
+          echo "HINSTA_TAG=$tag" >> "$GITHUB_ENV"
+          echo "Hinsta $version (tag $tag)"
+
+      - name: Publish the release
+        if: ${{ inputs.publish && env.HAS_FIXED_KEY == '1' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          {
+            echo "Hinsta ${HINSTA_VERSION}"
+            echo
+            if [ -n "${NOTES:-}" ]; then echo "$NOTES"; else git log -1 --pretty=%s; fi
+          } > release-notes.md
+          gh release create "$HINSTA_TAG" release/*.apk \
+            --target "$GITHUB_SHA" \
+            --title "Hinsta ${HINSTA_VERSION}" \
+            --notes-file release-notes.md \
+            --latest
 
       - uses: actions/upload-artifact@v4
         with:
