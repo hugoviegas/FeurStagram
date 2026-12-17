@@ -118,6 +118,7 @@ public final class Settings {
         TimerPill.install(tabBar.getContext());
         tabBar.getViewTreeObserver().addOnGlobalLayoutListener(new HomeTabWatcher(tabBar));
         ProfileSettingsButton.install(tabBar);
+        MagicTools.install(tabBar);
         Hiders.installAll(tabBar);
         Context activity = getActivityContext(tabBar);
         // The page announcing the new official account comes first, then the card
@@ -708,6 +709,12 @@ public final class Settings {
                         Settings::buildLanding));
         sealGroup(context, content);
 
+        LinearLayout magic = addSection(context, column, "Magic tools");
+        addSectionRow(context, magic, "sparkles", "Magic tools", magicSummary(),
+                () -> pages.open("Magic tools", "Download stories, posts and reels, see mentions and who follows you back.",
+                        Settings::buildMagic));
+        sealGroup(context, magic);
+
         LinearLayout app = addSection(context, column, "App");
         addSectionRow(context, app, "shield", "Privacy", privacySummary(),
                 () -> pages.open("Privacy", "What Instagram learns about how you use it.",
@@ -830,6 +837,40 @@ public final class Settings {
         addRow(context, ghost, "Hide typing indicator", "ghost_typing", Config.getBlocked("ghost_typing", false));
         addRow(context, ghost, "Hide story views", "ghost_story_views", Config.getBlocked("ghost_story_views", false));
         sealGroup(context, ghost);
+    }
+
+    private static String magicSummary() {
+        int on = 0;
+        for (String key : new String[] {MagicTools.KEY_WAND, MagicTools.KEY_COPY, MagicTools.KEY_BADGE}) {
+            if (Config.getBlocked(key, true)) on++;
+        }
+        int favorites = MagicTools.Favorites.all().size();
+        return on + " of 3 on" + (favorites == 0 ? "" : ", " + favorites + " favorite" + (favorites == 1 ? "" : "s"));
+    }
+
+    private static void buildMagic(Context context, LinearLayout column) {
+        LinearLayout tools = addGroup(context, column);
+        addRow(context, tools, "Magic wand on stories and Reels", MagicTools.KEY_WAND, MagicTools.wandEnabled());
+        addRow(context, tools, "Download when you copy a link", MagicTools.KEY_COPY, MagicTools.copyMenuEnabled());
+        addRow(context, tools, "Follows-you badge on profiles", MagicTools.KEY_BADGE, MagicTools.badgeEnabled());
+        sealGroup(context, tools);
+
+        LinearLayout favorites = addSection(context, column, "Favorites");
+        java.util.List<String> list = MagicTools.Favorites.all();
+        if (list.isEmpty()) {
+            makeRow(context, favorites, "No favorites yet",
+                    "Tap the person badge at the top of a profile to add one.");
+        }
+        for (final String user : list) {
+            LinearLayout row = makeRow(context, favorites, "@" + user, "Tap to open, long-press to remove");
+            row.setOnClickListener(v -> MagicTools.openProfile(context, user));
+            row.setOnLongClickListener(v -> {
+                MagicTools.Favorites.remove(user);
+                row.setVisibility(View.GONE);
+                return true;
+            });
+        }
+        sealGroup(context, favorites);
     }
 
     private static String privacySummary() {
@@ -1367,6 +1408,15 @@ public final class Settings {
     }
 
     private static String supportText(String key) {
+        if (key.equals(MagicTools.KEY_WAND)) {
+            return "A wand at the top right of stories and Reels: download them, see who was mentioned, hold a story paused.";
+        }
+        if (key.equals(MagicTools.KEY_COPY)) {
+            return "After Copy link on a post, reel or story, offer to download it. Original files, no watermark.";
+        }
+        if (key.equals(MagicTools.KEY_BADGE)) {
+            return "A person icon next to the menu on profiles: green check if they follow you back, red cross if not.";
+        }
         if (key.equals("auto_update")) return "Check the Hinsta GitHub releases for a new version on launch.";
         if (key.equals("block_ads")) return "Block sponsored ads across Instagram.";
         if (key.equals("block_comments")) return "Hide comment buttons, counts and lists on posts, Reels and stories.";
