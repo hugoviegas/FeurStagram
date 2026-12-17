@@ -856,7 +856,21 @@ public final class Settings {
         addRow(context, tools, "Follows-you badge on profiles", MagicTools.KEY_BADGE, MagicTools.badgeEnabled());
         addRow(context, tools, "Don't auto-advance stories", AutoAdvance.KEY, AutoAdvance.blocked());
         addRow(context, tools, "Ghost button next to the heart", GhostButton.KEY_SHOW, GhostButton.enabled());
+        addRow(context, tools, "Always full screen in Reels", AlwaysFullscreen.KEY, AlwaysFullscreen.enabled());
+        addRow(context, tools, "Magic in a post's \u22EF menu", PostMenu.KEY, PostMenu.enabled());
+        addRow(context, tools, "Save and compare your followers", FollowSnapshot.KEY, FollowSnapshot.enabled());
         sealGroup(context, tools);
+
+        LinearLayout wand = addGroup(context, column);
+        LinearLayout reset = makeRow(context, wand, "Put the wand back in its place",
+                "Drag the wand to move it, double-tap it to bring it back");
+        reset.setOnClickListener(v -> {
+            MagicTools.resetWandPosition();
+            MagicTools.toast(context, "Wand back in its place");
+        });
+        LinearLayout followers = makeRow(context, wand, "Followers snapshot",
+                "Open your followers or following list and tap the label at the top");
+        sealGroup(context, wand);
 
         LinearLayout favorites = addSection(context, column, "Favorites");
         java.util.List<String> list = MagicTools.Favorites.all();

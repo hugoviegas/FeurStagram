@@ -70,21 +70,60 @@ final class ViewerSearch {
         return found;
     }
 
+    /** The story whose viewers the search shows; null means the list Instagram loaded last. */
+    private static String selectedPk;
+    private static AutoScroller loader;
+    private static StatusPill loaderPill;
+
+    private static MediaCatalog.Viewers selected() {
+        if (selectedPk != null) {
+            MediaCatalog.Viewers v = MediaCatalog.viewersOf(selectedPk);
+            if (v != null && selectedPk.equals(v.mediaPk)) return v;
+        }
+        return MediaCatalog.latestViewers(30 * 60 * 1000L);
+    }
+
     private static Map<String, String> known(int[] total) {
         Map<String, String> all = new LinkedHashMap<>();
-        MediaCatalog.Item story = MediaCatalog.recentStory(30 * 60 * 1000L);
-        MediaCatalog.Viewers v = MediaCatalog.viewersOf(story == null ? null : story.pk);
+        MediaCatalog.Viewers v = selected();
         if (v != null) {
             synchronized (v.users) { all.putAll(v.users); }
             total[0] = v.total;
+            return all;
         }
-        for (Map.Entry<String, String> e : ON_SCREEN.entrySet()) {
-            if (!all.containsKey(e.getKey())) all.put(e.getKey(), e.getValue());
-        }
+        all.putAll(ON_SCREEN);
         return all;
     }
 
+    /** Your stories with a loaded viewer list, oldest first, so they read Story 1, 2, 3. */
+    private static List<MediaCatalog.Viewers> stories() {
+        List<MediaCatalog.Viewers> list = MediaCatalog.recentViewerLists(6 * 60 * 60 * 1000L);
+        java.util.Collections.sort(list, (a, b) -> {
+            MediaCatalog.Item ia = MediaCatalog.byPk(a.mediaPk);
+            MediaCatalog.Item ib = MediaCatalog.byPk(b.mediaPk);
+            long ta = ia == null ? 0 : ia.takenAt;
+            long tb = ib == null ? 0 : ib.takenAt;
+            if (ta != tb) return Long.compare(ta, tb);
+            return a.mediaPk.compareTo(b.mediaPk);
+        });
+        return list;
+    }
+
+    private static String label(MediaCatalog.Viewers v, int index) {
+        MediaCatalog.Item item = MediaCatalog.byPk(v.mediaPk);
+        StringBuilder sb = new StringBuilder("Story ").append(index);
+        if (item != null && item.takenAt > 0) {
+            java.text.DateFormat f = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT);
+            sb.append(" \u00B7 ").append(f.format(new java.util.Date(item.takenAt * 1000L)));
+        }
+        int n = v.users.size();
+        sb.append(" \u00B7 ").append(n);
+        if (v.total > n) sb.append("/").append(v.total);
+        return sb.toString();
+    }
+
     static void show(final Activity activity) {
+        selectedPk = null;
         final Dialog dialog = new Dialog(activity, android.R.style.Theme_Material_Dialog_NoActionBar);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout card = new LinearLayout(activity);
@@ -99,6 +138,16 @@ final class ViewerSearch {
         title.setTextColor(Settings.ON_SURFACE);
         card.addView(title);
 
+        android.widget.HorizontalScrollView chipScroll = new android.widget.HorizontalScrollView(activity);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        final LinearLayout chips = new LinearLayout(activity);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chipScroll.addView(chips);
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipLp.topMargin = Settings.dp(activity, 10);
+        card.addView(chipScroll, chipLp);
+
         final EditText input = new EditText(activity);
         input.setHint("Nome ou @");
         input.setSingleLine(true);
@@ -110,7 +159,7 @@ final class ViewerSearch {
         input.setBackground(Settings.roundedRect(Settings.SURFACE_CONTAINER_HIGH, 16f, activity));
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        inputLp.topMargin = Settings.dp(activity, 12);
+        inputLp.topMargin = Settings.dp(activity, 10);
         card.addView(input, inputLp);
 
         final TextView summary = new TextView(activity);
@@ -124,27 +173,29 @@ final class ViewerSearch {
         results.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(results);
         card.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Settings.dp(activity, 260)));
+                ViewGroup.LayoutParams.MATCH_PARENT, Settings.dp(activity, 240)));
 
-        final Runnable update = () -> render(activity, dialog, input.getText().toString(), summary, results);
+        final Runnable[] update = new Runnable[1];
+        update[0] = () -> {
+            renderChips(activity, chips, update[0]);
+            render(activity, dialog, input.getText().toString(), summary, results);
+        };
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(Editable e) { update.run(); }
+            @Override public void afterTextChanged(Editable e) { update[0].run(); }
         });
 
-        TextView close = new TextView(activity);
-        close.setText("Fechar");
-        close.setTextColor(Settings.ON_SURFACE);
-        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        int h = Settings.dp(activity, 14);
-        int v = Settings.dp(activity, 8);
-        close.setPadding(h, v, h, v);
-        close.setOnClickListener(x -> dialog.dismiss());
         LinearLayout actions = new LinearLayout(activity);
         actions.setGravity(Gravity.END);
-        actions.addView(close);
+        actions.addView(button(activity, "Carregar todos", x -> loadAll(activity, dialog, update[0])));
+        actions.addView(button(activity, "Fechar", x -> dialog.dismiss()));
         card.addView(actions);
+
+        // the list keeps growing while you scroll Instagram's own list: show it as it comes
+        final Runnable live = () -> { if (dialog.isShowing()) update[0].run(); };
+        MediaCatalog.addChangeListener(live);
+        dialog.setOnDismissListener(d -> MediaCatalog.removeChangeListener(live));
 
         dialog.setContentView(card);
         Window w = dialog.getWindow();
@@ -155,9 +206,115 @@ final class ViewerSearch {
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
                     | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
-        update.run();
+        update[0].run();
         dialog.show();
         input.requestFocus();
+    }
+
+    private static TextView button(Context context, String text, View.OnClickListener onClick) {
+        TextView b = new TextView(context);
+        b.setText(text);
+        b.setTextColor(Settings.ON_SURFACE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        b.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        int h = Settings.dp(context, 14);
+        int v = Settings.dp(context, 8);
+        b.setPadding(h, v, h, v);
+        b.setBackground(Settings.ripple(Settings.RIPPLE, Settings.roundedRect(0x00000000, 20f, context)));
+        b.setOnClickListener(onClick);
+        return b;
+    }
+
+    private static void renderChips(Activity activity, LinearLayout chips, Runnable update) {
+        chips.removeAllViews();
+        List<MediaCatalog.Viewers> list = stories();
+        if (list.size() < 2) {
+            ((View) chips.getParent()).setVisibility(View.GONE);
+            return;
+        }
+        ((View) chips.getParent()).setVisibility(View.VISIBLE);
+        MediaCatalog.Viewers current = selected();
+        int i = 0;
+        for (final MediaCatalog.Viewers v : list) {
+            i++;
+            boolean on = current != null && current.mediaPk.equals(v.mediaPk);
+            TextView chip = new TextView(activity);
+            chip.setText(label(v, i));
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            chip.setTextColor(on ? 0xFF000000 : Settings.ON_SURFACE);
+            int h = Settings.dp(activity, 12);
+            int p = Settings.dp(activity, 7);
+            chip.setPadding(h, p, h, p);
+            chip.setBackground(Settings.roundedRect(on ? 0xFFFFFFFF : Settings.SURFACE_CONTAINER_HIGH, 16f, activity));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = Settings.dp(activity, 8);
+            chip.setOnClickListener(x -> {
+                selectedPk = v.mediaPk;
+                update.run();
+            });
+            chips.addView(chip, lp);
+        }
+    }
+
+    /**
+     * Scroll Instagram's viewer list to the end, a screen every second and a half, so it
+     * downloads every page; the search fills in as pages arrive.
+     */
+    private static void loadAll(final Activity activity, final Dialog dialog, final Runnable update) {
+        final View window = activity.getWindow().getDecorView();
+        int rowId = Hiders.resolveId(activity, "story_viewers_list_interaction_username");
+        View list = AutoScroller.findList(window, rowId);
+        if (list == null) {
+            MagicTools.toast(activity, "Abra a lista de quem viu o story primeiro");
+            return;
+        }
+        // the list on screen is the story whose viewers Instagram loaded last
+        selectedPk = null;
+        final MediaCatalog.Viewers target = MediaCatalog.latestViewers(30 * 60 * 1000L);
+        if (target != null && target.total >= 0 && target.users.size() >= target.total) {
+            MagicTools.toast(activity, "A lista deste story já está completa");
+            return;
+        }
+        if (loader != null) loader.stop();
+        if (loaderPill != null) loaderPill.remove();
+        dialog.hide();
+        loaderPill = StatusPill.show(activity, "Carregando quem viu\u2026  \u00B7  toque para parar", x -> {
+            if (loader != null) loader.stop();
+        });
+        loader = new AutoScroller(list, new AutoScroller.Job() {
+            @Override public int loaded() {
+                MediaCatalog.Viewers v = selected();
+                return v == null ? 0 : v.users.size();
+            }
+            @Override public boolean done() {
+                MediaCatalog.Viewers v = selected();
+                return v != null && v.total >= 0 && v.users.size() >= v.total;
+            }
+            @Override public void onUpdate(AutoScroller s) {
+                MediaCatalog.Viewers v = selected();
+                int n = v == null ? 0 : v.users.size();
+                String of = v != null && v.total > 0 ? n + " de " + v.total : String.valueOf(n);
+                if (s.running) {
+                    if (loaderPill != null) {
+                        loaderPill.setText(s.paused()
+                                ? "O Instagram pediu calma. Continuo em " + (s.pauseLeftMs() / 60000 + 1) + " min  \u00B7  toque para parar"
+                                : "Carregando quem viu: " + of + "  \u00B7  toque para parar");
+                    }
+                    return;
+                }
+                if (loaderPill != null) loaderPill.remove();
+                loaderPill = null;
+                loader = null;
+                if (!activity.isFinishing()) {
+                    try {
+                        dialog.show();
+                        update.run();
+                    } catch (Throwable ignored) { }
+                }
+            }
+        }, 1500, 12, 6000);
+        loader.start();
     }
 
     private static void render(Activity activity, Dialog dialog, String raw, TextView summary, LinearLayout results) {
@@ -168,15 +325,16 @@ final class ViewerSearch {
         String loaded = all.size() + (total[0] > all.size() ? " de " + total[0] : "");
         results.removeAllViews();
         if (all.isEmpty()) {
-            summary.setText("Ainda não carregou ninguém. Abra a lista de quem viu e role um pouco.");
+            summary.setText("Ainda não carregou ninguém. Abra a lista de quem viu e toque em Carregar todos.");
             return;
         }
+        boolean complete = total[0] >= 0 && all.size() >= total[0];
         int matches = 0;
         for (Map.Entry<String, String> e : all.entrySet()) {
             String user = e.getKey();
             String full = e.getValue() == null ? "" : e.getValue();
             if (!q.isEmpty() && !user.contains(q) && !full.toLowerCase(Locale.ROOT).contains(q)) continue;
-            if (++matches > 50) continue;
+            if (++matches > 100) continue;
             final String name = user;
             TextView row = new TextView(activity);
             row.setText("\u2713  @" + user + (full.isEmpty() ? "" : "  \u00B7  " + full));
@@ -190,15 +348,16 @@ final class ViewerSearch {
             results.addView(row);
         }
         if (q.isEmpty()) {
-            summary.setText("Viram: " + loaded + " carregados. Digite para procurar.");
-        } else if (matches > 0) {
-            summary.setText(matches == 1 ? "Viu seu story:" : matches + " pessoas encontradas, todas viram:");
-        } else {
-            boolean complete = total[0] >= 0 && all.size() >= total[0];
             summary.setText(complete
-                    ? "\u2717  \u201c" + raw.trim() + "\u201d não viu seu story."
+                    ? "Viram: " + loaded + ", lista completa. Digite para procurar."
+                    : "Viram: " + loaded + " carregados. Toque em Carregar todos para ter a lista inteira.");
+        } else if (matches > 0) {
+            summary.setText(matches == 1 ? "Viu este story:" : matches + " pessoas encontradas, todas viram este story:");
+        } else {
+            summary.setText(complete
+                    ? "\u2717  \u201c" + raw.trim() + "\u201d não viu este story."
                     : "\u2717  \u201c" + raw.trim() + "\u201d não está entre os " + loaded
-                    + " que carregaram. Role a lista até o fim para ter certeza.");
+                    + " que carregaram. Toque em Carregar todos para ter certeza.");
         }
     }
 }

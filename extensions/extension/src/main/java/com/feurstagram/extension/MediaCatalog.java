@@ -101,6 +101,41 @@ final class MediaCatalog {
 
     private static final Pattern FRIENDSHIP_SHOW = Pattern.compile("/friendships/show/(\\d+)/?");
     private static final Pattern MEDIA_IN_PATH = Pattern.compile("/media/(\\d+)");
+    private static final Pattern FOLLOW_LIST_PATH = Pattern.compile("/friendships/(\\d+)/(followers|following)/?");
+
+    /** A followers or following list as far as Instagram has loaded it while you scroll. */
+    static final class FollowList {
+        final String ownerId;
+        final boolean followers;
+        final Map<String, String> users = Collections.synchronizedMap(new LinkedHashMap<>());
+        volatile long updated;
+        volatile boolean reachedEnd;
+        FollowList(String ownerId, boolean followers) {
+            this.ownerId = ownerId;
+            this.followers = followers;
+        }
+    }
+
+    private static final Map<String, FollowList> FOLLOW_LISTS = Collections.synchronizedMap(new LinkedHashMap<>());
+    private static final Map<String, Integer> FOLLOWER_COUNT = Collections.synchronizedMap(new LinkedHashMap<>());
+    private static final Map<String, Integer> FOLLOWING_COUNT = Collections.synchronizedMap(new LinkedHashMap<>());
+
+    static List<FollowList> followLists() {
+        synchronized (FOLLOW_LISTS) { return new ArrayList<>(FOLLOW_LISTS.values()); }
+    }
+
+    /** Whether {@code path} is a followers/following list or a story viewer list. */
+    static boolean isListPath(String path) {
+        return path != null && (FOLLOW_LIST_PATH.matcher(path).find()
+                || (path.contains("viewer") && MEDIA_IN_PATH.matcher(path).find()));
+    }
+
+    static String nameOfId(String id) { return id == null ? null : NAME_BY_ID.get(id); }
+
+    static int expectedCount(String ownerId, boolean followers) {
+        Integer n = (followers ? FOLLOWER_COUNT : FOLLOWING_COUNT).get(ownerId);
+        return n == null ? -1 : n;
+    }
 
     /** Who viewed one of your stories, as far as the viewer list has loaded. */
     static final class Viewers {
@@ -119,6 +154,27 @@ final class MediaCatalog {
                 }
             });
     private static volatile Viewers lastViewers;
+    private static final android.os.Handler MAIN_HANDLER = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    /** Viewer lists loaded in the last {@code maxAgeMs}, the one loaded last first. */
+    static List<Viewers> recentViewerLists(long maxAgeMs) {
+        List<Viewers> out = new ArrayList<>();
+        long now = android.os.SystemClock.uptimeMillis();
+        synchronized (VIEWERS) {
+            for (Viewers v : VIEWERS.values()) {
+                if (!"?".equals(v.mediaPk) && now - v.updated <= maxAgeMs) out.add(v);
+            }
+        }
+        Collections.sort(out, (a, b) -> Long.compare(b.updated, a.updated));
+        return out;
+    }
+
+    /** The viewer list Instagram loaded most recently, if within {@code maxAgeMs}. */
+    static Viewers latestViewers(long maxAgeMs) {
+        Viewers v = lastViewers;
+        if (v == null) return null;
+        return android.os.SystemClock.uptimeMillis() - v.updated <= maxAgeMs ? v : null;
+    }
 
     /** Whether a response to {@code uri} can hold media or friendship data worth reading. */
     static boolean wants(URI uri) {
@@ -129,6 +185,10 @@ final class MediaCatalog {
         if (host.contains("cdninstagram") || host.contains("fbcdn")) return false;
         if (!host.contains("instagram.com") && !host.contains("facebook.com")) return false;
         if (path.contains("/media/seen") || path.contains("/logging") || path.contains("/pigeon")) return false;
+        // a name typed into the search box of a followers list gives only part of it
+        String query = uri.getRawQuery();
+        if (query != null && FOLLOW_LIST_PATH.matcher(path).find()
+                && java.util.regex.Pattern.compile("(^|&)query=[^&]").matcher(query).find()) return false;
         return path.contains("/feed/") || path.contains("/clips/") || path.contains("/media/")
                 || path.contains("/users/") || path.contains("/friendships/") || path.contains("graphql")
                 || path.contains("/reels") || path.contains("/highlights/") || path.contains("/discover/")
@@ -154,6 +214,12 @@ final class MediaCatalog {
     /** Run once on the main thread after new data arrives (the profile badge listens). */
     static void setListener(Runnable r) { listener = r; }
 
+    private static final List<Runnable> EXTRA_LISTENERS = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /** Called (on the main thread) after new data arrives, until removed. */
+    static void addChangeListener(Runnable r) { if (r != null) EXTRA_LISTENERS.add(r); }
+    static void removeChangeListener(Runnable r) { EXTRA_LISTENERS.remove(r); }
+
     private static void parse(String path, String text) {
         int start = 0;
         while (start < text.length() && Character.isWhitespace(text.charAt(start))) start++;
@@ -172,6 +238,19 @@ final class MediaCatalog {
         boolean stories = path != null && (path.contains("reels_media") || path.contains("reels_tray")
                 || path.contains("/stories/") || path.contains("/highlights/") || path.contains("feed/reel"));
         boolean changed = false;
+        FollowList followList = null;
+        Matcher fl = FOLLOW_LIST_PATH.matcher(path == null ? "" : path);
+        if (fl.find()) {
+            String key = fl.group(1) + ":" + fl.group(2);
+            synchronized (FOLLOW_LISTS) {
+                followList = FOLLOW_LISTS.get(key);
+                if (followList == null || android.os.SystemClock.uptimeMillis() - followList.updated > 30 * 60 * 1000L) {
+                    followList = new FollowList(fl.group(1), "followers".equals(fl.group(2)));
+                    FOLLOW_LISTS.remove(key);
+                    FOLLOW_LISTS.put(key, followList);
+                }
+            }
+        }
         boolean viewerPath = path != null && path.contains("viewer");
         String viewerMedia = null;
         if (viewerPath) {
@@ -200,6 +279,24 @@ final class MediaCatalog {
                 }
             }
             changed |= walk(value, stories, 0);
+            if (followList != null && value instanceof JSONObject) {
+                JSONObject o = (JSONObject) value;
+                JSONArray users = o.optJSONArray("users");
+                if (users != null) {
+                    for (int i = 0; i < users.length(); i++) {
+                        JSONObject u = users.optJSONObject(i);
+                        if (u == null) continue;
+                        String name = u.optString("username", "");
+                        if (!name.isEmpty()) {
+                            followList.users.put(name.toLowerCase(java.util.Locale.ROOT), u.optString("full_name", ""));
+                        }
+                    }
+                    followList.updated = android.os.SystemClock.uptimeMillis();
+                    String next = o.optString("next_max_id", "");
+                    if (next.isEmpty() || "null".equals(next)) followList.reachedEnd = true;
+                    changed = true;
+                }
+            }
             try {
                 changed |= viewers(value, viewerPath, viewerMedia, 0);
             } catch (Throwable ignored) { }
@@ -282,6 +379,13 @@ final class MediaCatalog {
     }
 
     private static void notifyListener() {
+        if (!EXTRA_LISTENERS.isEmpty()) {
+            MAIN_HANDLER.post(() -> {
+                for (Runnable x : EXTRA_LISTENERS) {
+                    try { x.run(); } catch (Throwable ignored) { }
+                }
+            });
+        }
         final Runnable r = listener;
         if (r == null) return;
         new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
@@ -337,6 +441,8 @@ final class MediaCatalog {
         boolean changed = false;
         if (id != null && !id.isEmpty()) {
             NAME_BY_ID.put(id, key);
+            if (o.has("follower_count")) FOLLOWER_COUNT.put(id, o.optInt("follower_count"));
+            if (o.has("following_count")) FOLLOWING_COUNT.put(id, o.optInt("following_count"));
             Boolean pending = PENDING_FOLLOWS.remove(id);
             if (pending != null) {
                 FOLLOWS_YOU.put(key, pending);
@@ -498,11 +604,50 @@ final class MediaCatalog {
             String pk = PK_BY_FILE.get(name);
             if (pk == null) return;
             Item item = BY_PK.get(pk);
-            if (item != null && item.story) {
+            if (item == null) return;
+            long now = android.os.SystemClock.uptimeMillis();
+            if (item.story) {
                 lastShownStory = item;
-                lastShownStoryAt = android.os.SystemClock.uptimeMillis();
+                lastShownStoryAt = now;
+            } else {
+                lastShownMedia = item;
+                lastShownMediaAt = now;
+                if (item.username != null) {
+                    LAST_SHOWN_BY_USER.put(item.username.toLowerCase(java.util.Locale.ROOT), item);
+                }
             }
         } catch (Throwable ignored) { }
+    }
+
+    private static final Map<String, Item> LAST_SHOWN_BY_USER = Collections.synchronizedMap(new LinkedHashMap<>());
+
+    /** The post or reel of {@code username} whose file Instagram fetched last. */
+    static Item lastShownOf(String username) {
+        return username == null ? null : LAST_SHOWN_BY_USER.get(username.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    private static volatile Item lastShownMedia;
+    private static volatile long lastShownMediaAt;
+
+    /** The post or reel whose file Instagram fetched most recently, if within {@code maxAgeMs}. */
+    static Item recentMedia(long maxAgeMs) {
+        Item item = lastShownMedia;
+        if (item == null) return null;
+        return android.os.SystemClock.uptimeMillis() - lastShownMediaAt <= maxAgeMs ? item : null;
+    }
+
+    /** Reels (or posts) received most recently, newest first. */
+    static List<Item> recentPosts(int max, boolean reelsOnly) {
+        List<Item> out = new ArrayList<>();
+        synchronized (BY_PK) {
+            for (Item item : BY_PK.values()) {
+                if (item.story) continue;
+                if (reelsOnly && !item.reel) continue;
+                out.add(item);
+            }
+        }
+        Collections.sort(out, (a, b) -> Long.compare(b.seen, a.seen));
+        return out.size() > max ? new ArrayList<>(out.subList(0, max)) : out;
     }
 
     /** The story whose file Instagram fetched most recently, if within {@code maxAgeMs}. */
