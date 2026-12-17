@@ -18,10 +18,10 @@ jobs:
           export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           dexdump="$(ls -t "$ANDROID_HOME"/build-tools/*/dexdump | head -1)"
           for d in dex/classes*.dex; do "$dexdump" -d "$d" > "$d.txt" 2>/dev/null; done
-          for c in 0G54 0C57; do
+          for c in 0btj 0BCJ; do
             echo "===== CLASS $c"
             for d in dex/*.txt; do
-              awk -v C="'LX/$c;'" '/^Class #/{p=0} $0 ~ ("Class descriptor *: " C){p=1} p' "$d" | grep -vE "^\s*$|catches|positions|locals|0x[0-9a-f]+ line=" | cut -c1-200 | head -1800
+              awk -v C="'LX/$c;'" '/^Class #/{p=0} $0 ~ ("Class descriptor *: " C){p=1} p' "$d" | grep -vE "^\s*$|catches|positions|locals|0x[0-9a-f]+ line=" | cut -c1-200 | head -2600
             done
           done
           true
