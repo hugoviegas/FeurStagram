@@ -17,16 +17,12 @@ jobs:
           set +e
           export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           dexdump="$(ls -t "$ANDROID_HOME"/build-tools/*/dexdump | head -1)"
-          "$dexdump" -d dex/classes3.dex > c3.txt 2>/dev/null
-          echo "=== 07Pa class methods and strings"
-          awk '/Class descriptor  : .LX\/07Pa;/{on=1;next} on&&/Class descriptor/{on=0} on&&(/name *:/||/const-string/||/getSharedPreferences|SharedPreferences/){print substr($0,1,200)}' c3.txt | head -80
-          echo "=== 07Pa.A06 body"
-          awk '/Class descriptor  : .LX\/07Pa;/{on=1;next} on&&/Class descriptor/{on=0} on&&/name *: .A06./{p=1} p&&on{print substr($0,40,180)} p&&/^      code *-/{c++} p&&c>0&&/^    #/{p=0}' c3.txt | head -60
-          echo "=== 07Oy class"
-          awk '/Class descriptor  : .LX\/07Oy;/{on=1;next} on&&/Class descriptor/{on=0} on{print substr($0,40,180)}' c3.txt | head -120
-          echo "=== readers of A1Z"
+          "$dexdump" -d dex/classes8.dex > c8.txt 2>/dev/null
+          echo "=== 0DhI.A0G"
+          awk '/Class descriptor  : .LX\/0DhI;/{on=1;next} on&&/Class descriptor/{on=0} on&&/name *: .A0G./{p=1} on&&p{print substr($0,1,200)} p&&/^      (registers|insns|outs)/{} p&&/catches/{p=0}' c8.txt | head -60
+          echo "=== callers of 0DhI.A0G"
           for d in dex/classes*.dex; do "$dexdump" -d "$d" 2>/dev/null | awk -v F="$d" '
               /^  Class descriptor/ {cls=$4}
               /name *:/ {nm=$3}
-              /LX\/07Pa;\.A1Z:/ {print F" "cls" "nm" :: "substr($0,40,140)}'; done | sort -u | head -40
+              /LX\/0DhI;\.A0G:/ {print F" "cls" "nm" :: "substr($0,40,160)}'; done | sort -u | head -40
           true
