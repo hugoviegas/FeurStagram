@@ -17,12 +17,12 @@ jobs:
           set +e
           export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           dexdump="$(ls -t "$ANDROID_HOME"/build-tools/*/dexdump | head -1)"
-          "$dexdump" -d dex/classes8.dex > c8.txt 2>/dev/null
-          echo "=== 0DhI.A0G"
-          awk '/Class descriptor  : .LX\/0DhI;/{on=1;next} on&&/Class descriptor/{on=0} on&&/name *: .A0G./{p=1} on&&p{print substr($0,1,200)} p&&/^      (registers|insns|outs)/{} p&&/catches/{p=0}' c8.txt | head -60
-          echo "=== callers of 0DhI.A0G"
-          for d in dex/classes*.dex; do "$dexdump" -d "$d" 2>/dev/null | awk -v F="$d" '
+          for d in dex/classes*.dex; do
+            "$dexdump" -d "$d" 2>/dev/null | awk -v F="$d" '
               /^  Class descriptor/ {cls=$4}
               /name *:/ {nm=$3}
-              /LX\/0DhI;\.A0G:/ {print F" "cls" "nm" :: "substr($0,40,160)}'; done | sort -u | head -40
+              /type *: *.\(/ {sig=$3}
+              /const-string.*"[^"]*([Ff]ull_?[Ss]creen|[Ff]ullscreen|[Ii]mmersive_mode|clean_view|[Cc]lean[Mm]ode|clean_mode|hide_ui|ui_hidden|chrome_hidden|minimal_mode)[^"]*"/ {print F" "cls" "nm" "sig" :: "$0}
+            '
+          done | sed -E 's/^ +//' | cut -c1-330 | grep -iE "clip|reel|immers|full|clean" | sort -u | head -250
           true
