@@ -2,6 +2,7 @@ package com.feurstagram.patches.privacy
 
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
+import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
@@ -41,6 +42,7 @@ val permissionPromptsPatch = bytecodePatch(
 
     execute {
         val activityCache = HashMap<String, Boolean>()
+        var rewritten = 0
         fun isActivity(type: String): Boolean {
             activityCache[type]?.let { return it }
             var current: String? = type
@@ -89,8 +91,14 @@ val permissionPromptsPatch = bytecodePatch(
                         else -> continue
                     }
                     method.replaceInstruction(index, replacement)
+                    rewritten++
                 }
             }
         }
+
+        // Zero would mean Instagram stopped calling it directly: fail loudly
+        // rather than ship a setting that silently does nothing.
+        if (rewritten == 0) throw PatchException("No Activity.requestPermissions call found")
+        println("Permission prompts: rerouted $rewritten requestPermissions calls")
     }
 }
