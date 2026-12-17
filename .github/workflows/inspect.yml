@@ -22,9 +22,10 @@ jobs:
           export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           aapt2="$(ls -t "$ANDROID_HOME"/build-tools/*/aapt2 | head -1)"
           "$aapt2" dump resources in/base.apk > /tmp/res.txt || true
-          grep -oE 'resource 0x[0-9a-f]+ [a-z0-9_.]+:id/[A-Za-z0-9_]+' /tmp/res.txt | awk '{print $3}' | sed 's#.*:id/##' | sort -u > out/ids.txt
-          grep -oE 'resource 0x[0-9a-f]+ [a-z0-9_.]+:layout/[A-Za-z0-9_]+' /tmp/res.txt | awk '{print $3}' | sed 's#.*:layout/##' | sort -u > out/layouts.txt
-          grep -oE 'resource 0x[0-9a-f]+ [a-z0-9_.]+:drawable/[A-Za-z0-9_]+' /tmp/res.txt | awk '{print $3}' | sed 's#.*:drawable/##' | sort -u > out/drawables.txt
+          head -c 3000 /tmp/res.txt || true
+          for t in id layout drawable; do
+            grep -oE "(^|[ :])${t}/[A-Za-z0-9_]+" /tmp/res.txt | sed -E "s#.*${t}/##" | sort -u > out/${t}s.txt || true
+          done
           wc -l out/*.txt
       - name: Strings in dex
         run: |
