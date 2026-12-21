@@ -120,7 +120,14 @@ final class PostMenu {
         hide();
         View window = activity.getWindow().getDecorView();
         if (MagicTools.reelsOnScreen(activity, window)) {
-            MagicTools.showReelSheet(activity, null);
+            MediaCatalog.Item playing = MediaCatalog.recentMedia(90_000L);
+            if (playing != null) {
+                MagicTools.showPostSheet(activity, playing);
+                return;
+            }
+            View link = copyRow.get();
+            if (link != null && MagicTools.clickCopyLink(link)) return;
+            MagicTools.toast(activity, "Não achei este reel. Deixe ele tocar um pouco e tente de novo.");
             return;
         }
         String user = postOwnerAt(activity, window, touchYAtOpen);
