@@ -862,11 +862,12 @@ public final class Settings {
         sealGroup(context, tools);
 
         LinearLayout wand = addGroup(context, column);
-        LinearLayout reset = makeRow(context, wand, "Put the wand back in its place",
-                "Drag the wand to move it, double-tap it to bring it back");
+        LinearLayout reset = makeRow(context, wand, "Show the wand again",
+                "Turns the wand back on and puts it in its first place. Drag it to move it, double-tap it to bring it back.");
         reset.setOnClickListener(v -> {
-            MagicTools.resetWandPosition();
-            MagicTools.toast(context, "Wand back in its place");
+            MagicTools.showWandAgain(context);
+            ExpressiveSwitch sw = findSwitch(tools.getChildCount() > 0 ? tools.getChildAt(0) : null);
+            if (sw != null) sw.setChecked(true);
         });
         LinearLayout followers = makeRow(context, wand, "Followers snapshot",
                 "Open your followers or following list and tap the label at the top");
@@ -888,6 +889,18 @@ public final class Settings {
             });
         }
         sealGroup(context, favorites);
+    }
+
+    private static ExpressiveSwitch findSwitch(View v) {
+        if (v instanceof ExpressiveSwitch) return (ExpressiveSwitch) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                ExpressiveSwitch s = findSwitch(g.getChildAt(i));
+                if (s != null) return s;
+            }
+        }
+        return null;
     }
 
     private static String privacySummary() {

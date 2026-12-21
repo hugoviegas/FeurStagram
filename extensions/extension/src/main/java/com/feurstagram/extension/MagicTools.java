@@ -92,7 +92,7 @@ public final class MagicTools {
         }
     }
 
-    private static void refreshAll() {
+    static void refreshAll() {
         for (int i = KEEPERS.size() - 1; i >= 0; i--) {
             Keeper k = KEEPERS.get(i).get();
             if (k == null) KEEPERS.remove(i);
@@ -137,9 +137,43 @@ public final class MagicTools {
         }
     }
 
+    /** Replaces Instagram's older {@code setText} clipboard calls, same as {@link #setPrimaryClip}. */
+    public static void setText(Object clipboard, CharSequence text) {
+        try {
+            if (clipboard instanceof ClipboardManager) ((ClipboardManager) clipboard).setText(text);
+            else if (clipboard instanceof android.text.ClipboardManager) ((android.text.ClipboardManager) clipboard).setText(text);
+        } catch (Throwable ignored) {
+            return;
+        }
+        try {
+            boolean forced = SystemClock.uptimeMillis() - forceUntil < 0;
+            if (text == null || !(copyMenuEnabled() || forced)) return;
+            final String link = text.toString();
+            if (!link.contains("instagram.com/")) return;
+            MAIN.postDelayed(() -> openForLink(link), 350);
+        } catch (Throwable ignored) { }
+    }
+
+    /** Bring the hidden wand back, at its first place. */
+    static void showWandAgain(Context context) {
+        Config.setBlocked(KEY_WAND, true);
+        Config.putString(KEY_WAND_POS, "");
+        resetWandPosition();
+        refreshAll();
+        toast(context, "A varinha voltou. Ela aparece nos stories e nos Reels.");
+    }
+
     private static void openForLink(String link) {
         Activity activity = Activities.latest();
         if (activity == null) return;
+        try {
+            openForLinkIn(activity, link);
+        } catch (Throwable t) {
+            toast(activity, "Hinsta: não consegui abrir o Magic para este link");
+        }
+    }
+
+    private static void openForLinkIn(Activity activity, String link) {
         Matcher story = STORY_LINK.matcher(link);
         if (story.find()) {
             String user = story.group(1);
@@ -150,12 +184,24 @@ public final class MagicTools {
         Matcher post = POST_LINK.matcher(link);
         if (post.find()) {
             MediaCatalog.Item item = MediaCatalog.byCode(post.group(1));
-            if (item == null) {
-                Toast.makeText(activity, "Hinsta: abra o post de novo para baixar", Toast.LENGTH_SHORT).show();
+            if (item != null) {
+                showItemsSheet(activity, "Link copiado", single(item), false, item);
                 return;
             }
-            showItemsSheet(activity, "Link copiado", single(item), false, null);
         }
+        // A share link (instagram.com/share/...) or a code not seen yet: use what is on screen.
+        if (!(link.contains("/p/") || link.contains("/reel") || link.contains("/tv/") || link.contains("/share/"))) return;
+        View window = activity.getWindow().getDecorView();
+        if (reelsOnScreen(activity, window)) {
+            showReelSheet(activity, null);
+            return;
+        }
+        MediaCatalog.Item shown = MediaCatalog.recentMedia(120_000L);
+        if (shown != null) {
+            showItemsSheet(activity, "Link copiado", single(shown), false, shown);
+            return;
+        }
+        Toast.makeText(activity, "Hinsta: role até o post de novo e copie o link outra vez", Toast.LENGTH_SHORT).show();
     }
 
     /** Until when a copied link opens the Magic sheet even with that switch off. */
@@ -308,7 +354,7 @@ public final class MagicTools {
     static void hideWand(Context context) {
         Config.setBlocked(KEY_WAND, false);
         refreshAll();
-        toast(context, "Varinha escondida. Para ela voltar: Configurações do Hinsta \u203A Magic tools");
+        toast(context, "Varinha escondida. Para ela voltar: Configurações do Hinsta \u203A Magic tools \u203A Show the wand again");
     }
 
     /** Long-press on the wand: put it back where it started, or hide it. */
