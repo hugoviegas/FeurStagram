@@ -15,7 +15,12 @@ import java.util.List;
  */
 final class ReleaseAssets {
 
-    static final String NORMAL_PACKAGE = "com.instagram.android";
+    /**
+     * Built at run time on purpose: the Clone patch rewrites every string constant
+     * equal to Instagram's package name, which turned this one into the clone's own
+     * package and made the clone look like the normal build to the updater.
+     */
+    static final String NORMAL_PACKAGE = String.join(".", "com", "instagram", "android");
     static final String DEV_PACKAGE = "com.instagram.android.feurstagram.dev";
 
     private ReleaseAssets() {}

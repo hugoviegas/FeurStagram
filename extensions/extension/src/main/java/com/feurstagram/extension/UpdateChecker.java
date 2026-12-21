@@ -238,11 +238,20 @@ public final class UpdateChecker implements Runnable {
                         : ReleaseAssets.assetUrl(REPO, tag, clone);
                 final String notes = body == null ? null : extractReleaseBody(body);
                 final long size = apkUrl == null || body == null ? -1 : extractApkSize(body, clone);
+                // the other build, for someone who wants to switch between clone and original
+                final String otherUrl = devBuild ? null
+                        : body != null ? extractApkUrl(body, !clone)
+                        : ReleaseAssets.assetUrl(REPO, tag, !clone);
+                final long otherSize = otherUrl == null || body == null ? -1 : extractApkSize(body, !clone);
+                final String otherVariant = clone ? "Hinsta" : "Hinsta clone";
                 ui.post(() -> {
                     Context target = manual ? context : foregroundActivity.get();
                     if (target instanceof Activity
                             && !((Activity) target).isFinishing() && !((Activity) target).isDestroyed()) {
                         Release release = new Release(tag, notes, apkUrl, size, variant);
+                        if (otherUrl != null) {
+                            release.other = new Release(tag, notes, otherUrl, otherSize, otherVariant);
+                        }
                         if (reminder) showReminder(target, release, installed);
                         else showPrompt(target, release, installed);
                     }
@@ -338,6 +347,8 @@ public final class UpdateChecker implements Runnable {
         final long size;
         /** "Hinsta clone" or "Hinsta", so the page says which APK it will install. */
         final String label;
+        /** The same release in the other build (clone or original), if it has one. */
+        Release other;
 
         Release(String tag, String notes, String apkUrl, long size, String label) {
             this.label = label;
@@ -554,6 +565,11 @@ public final class UpdateChecker implements Runnable {
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 16));
             }
 
+            if (canInstall && release.other != null) {
+                page.content.addView(variantChoice(context, release, dialog, accepted), marginParams(context,
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 16));
+            }
+
             Button later = Settings.makeButton(context, "Later", 0, Settings.ON_SURFACE, false);
             later.setBackground(Settings.outlined(context, Settings.OUTLINE_VARIANT));
             later.setOnClickListener(v -> dialog.dismiss());
@@ -615,6 +631,11 @@ public final class UpdateChecker implements Runnable {
                 Settings.boundToFrame(frame, card, scroll);
             }
 
+            if (release.apkUrl != null && release.other != null) {
+                card.addView(variantChoice(context, release, dialog, accepted), marginParams(context,
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 16));
+            }
+
             LinearLayout buttons = new LinearLayout(context);
             buttons.setOrientation(LinearLayout.HORIZONTAL);
             card.addView(buttons, marginParams(context, ViewGroup.LayoutParams.MATCH_PARENT,
@@ -641,6 +662,47 @@ public final class UpdateChecker implements Runnable {
             Config.setLaunchesSinceUpdateReminder(0);
         } catch (Throwable ignored) {
         }
+    }
+
+    /**
+     * Which build to install: the one matching this app (preselected) or the other
+     * one. The clone installs as its own app next to Instagram; the original replaces
+     * Instagram. Picking the other build does not update the app in use.
+     */
+    private static View variantChoice(Context context, Release release, Dialog dialog, boolean[] accepted) {
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(Settings.roundedRect(Settings.SURFACE_CONTAINER, 24f, context));
+        int pad = Settings.dp(context, 16);
+        box.setPadding(pad, pad, pad, pad);
+        boolean clone = release.label.toLowerCase(Locale.ROOT).contains("clone");
+        TextView head = new TextView(context);
+        head.setText("Version to install");
+        Settings.body(head);
+        head.setTextColor(Settings.ON_SURFACE);
+        head.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        box.addView(head);
+        TextView now = new TextView(context);
+        now.setText("You are using " + (clone ? "the clone" : "the original") + ". Update installs "
+                + (clone ? "the clone" : "the original") + " again.");
+        Settings.body(now);
+        now.setPadding(0, Settings.dp(context, 4), 0, Settings.dp(context, 8));
+        box.addView(now);
+        Button switchTo = Settings.makeButton(context,
+                clone ? "Install the original instead" : "Install the clone instead",
+                0, Settings.ON_SURFACE, false);
+        switchTo.setBackground(Settings.outlined(context, Settings.OUTLINE_VARIANT));
+        switchTo.setOnClickListener(v -> proceed(context, release.other, dialog, accepted));
+        box.addView(switchTo, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView hint = new TextView(context);
+        hint.setText(clone
+                ? "The original replaces Instagram on this phone. The clone stays installed until you remove it."
+                : "The clone installs as a separate app next to this one, with its own login.");
+        Settings.body(hint);
+        hint.setPadding(0, Settings.dp(context, 8), 0, 0);
+        box.addView(hint);
+        return box;
     }
 
     /** The Update action of the page and of the reminder card. */

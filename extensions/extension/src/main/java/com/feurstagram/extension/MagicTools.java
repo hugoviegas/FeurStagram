@@ -181,27 +181,70 @@ public final class MagicTools {
             showStorySheet(activity, user, item);
             return;
         }
+        String code = null;
         Matcher post = POST_LINK.matcher(link);
-        if (post.find()) {
-            MediaCatalog.Item item = MediaCatalog.byCode(post.group(1));
-            if (item != null) {
-                showItemsSheet(activity, "Link copiado", single(item), false, item);
-                return;
-            }
-        }
-        // A share link (instagram.com/share/...) or a code not seen yet: use what is on screen.
-        if (!(link.contains("/p/") || link.contains("/reel") || link.contains("/tv/") || link.contains("/share/"))) return;
-        View window = activity.getWindow().getDecorView();
-        if (reelsOnScreen(activity, window)) {
-            showReelSheet(activity, null);
+        if (post.find() && !link.contains("/share/")) code = post.group(1);
+        if (code != null) {
+            showForCode(activity, code);
             return;
         }
+        if (link.contains("/share/")) {
+            // a share link: ask instagram.com where it leads, the way a browser would
+            final String shareLink = link.trim();
+            new Thread(() -> {
+                final String resolved = resolveShareLink(shareLink);
+                MAIN.post(() -> {
+                    Matcher m = resolved == null ? null : POST_LINK.matcher(resolved);
+                    if (m != null && m.find() && !resolved.contains("/share/")) showForCode(activity, m.group(1));
+                    else showOnScreen(activity, null);
+                });
+            }, "HinstaShareLink").start();
+        }
+    }
+
+    /** Only the post or reel of the copied link, never a list of others. */
+    private static void showForCode(Activity activity, String code) {
+        MediaCatalog.Item item = MediaCatalog.byCode(code);
+        if (item != null) {
+            showItemsSheet(activity, "Link copiado", single(item), false, item);
+            return;
+        }
+        showOnScreen(activity, code);
+    }
+
+    /** The media Instagram loaded last for the screen, if it can be the copied one. */
+    private static void showOnScreen(Activity activity, String code) {
         MediaCatalog.Item shown = MediaCatalog.recentMedia(120_000L);
-        if (shown != null) {
+        if (shown != null && (code == null || shown.code == null || code.equals(shown.code))) {
             showItemsSheet(activity, "Link copiado", single(shown), false, shown);
             return;
         }
-        Toast.makeText(activity, "Hinsta: role até o post de novo e copie o link outra vez", Toast.LENGTH_SHORT).show();
+        Toast.makeText(activity, "Hinsta: ainda não carreguei este post. Abra ele e copie o link de novo.",
+                Toast.LENGTH_LONG).show();
+    }
+
+    /** Where an instagram.com/share/... link redirects to, or null. */
+    private static String resolveShareLink(String link) {
+        String url = link;
+        try {
+            int space = url.indexOf(' ');
+            if (space > 0) url = url.substring(0, space);
+            for (int hop = 0; hop < 4; hop++) {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(8000);
+                c.setRequestProperty("User-Agent",
+                        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
+                int status = c.getResponseCode();
+                String location = c.getHeaderField("Location");
+                c.disconnect();
+                if (status < 300 || status >= 400 || location == null) return url;
+                url = new java.net.URL(new java.net.URL(url), location).toString();
+                if (!url.contains("/share/")) return url;
+            }
+        } catch (Throwable ignored) { }
+        return null;
     }
 
     /** Until when a copied link opens the Magic sheet even with that switch off. */
@@ -809,6 +852,8 @@ public final class MagicTools {
         }));
         row.addView(top);
 
+        if (item.isVideo() && item.children.isEmpty()) row.addView(videoOptions(activity, item));
+
         if (item.children.size() > 1) {
             TextView pick = new TextView(activity);
             pick.setTextColor(Settings.ON_SURFACE_VARIANT);
@@ -872,6 +917,72 @@ public final class MagicTools {
             row.addView(none);
         }
         return row;
+    }
+
+    /** Video size buttons and audio only, for a single video. */
+    private static View videoOptions(final Activity activity, final MediaCatalog.Item item) {
+        android.widget.HorizontalScrollView strip = new android.widget.HorizontalScrollView(activity);
+        strip.setHorizontalScrollBarEnabled(false);
+        LinearLayout buttons = new LinearLayout(activity);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.CENTER_VERTICAL);
+        if (item.qualities.size() > 1) {
+            for (final String[] q : item.qualities) {
+                buttons.addView(textButton(activity, q[0], v -> {
+                    boolean ok = downloadUrl(activity, item, q[1], "_" + q[0], true);
+                    toast(activity, ok ? "Baixando o vídeo em " + q[0] : "Nada para baixar");
+                }));
+            }
+        }
+        buttons.addView(textButton(activity, "\u266B Só o áudio", v -> downloadAudio(activity, item)));
+        strip.addView(buttons);
+        strip.setPadding(0, Settings.dp(activity, 4), 0, 0);
+        return strip;
+    }
+
+    /** The reel's song or sound as its own file, else the sound taken out of the video. */
+    private static void downloadAudio(final Activity activity, final MediaCatalog.Item item) {
+        if (item.music != null) {
+            boolean ok = downloadUrl(activity, item, item.music, "_audio", false);
+            toast(activity, ok ? "Baixando o áudio" + (item.musicTitle != null ? ": " + item.musicTitle : "")
+                    : "Nada para baixar");
+            return;
+        }
+        if (item.video == null) {
+            toast(activity, "Este post não tem áudio");
+            return;
+        }
+        toast(activity, "Baixando o áudio\u2026");
+        final Context app = activity.getApplicationContext();
+        new Thread(() -> {
+            String result = AudioExtractor.extract(app, item.video, fileBase(item) + "_audio");
+            MAIN.post(() -> toast(app, result));
+        }, "HinstaAudio").start();
+    }
+
+    static String fileBase(MediaCatalog.Item item) {
+        String user = item.username == null ? "instagram" : item.username;
+        String id = item.code != null ? item.code : item.pk;
+        return (user + "_" + id).replaceAll("[^A-Za-z0-9._-]", "_");
+    }
+
+    private static boolean downloadUrl(Context context, MediaCatalog.Item item, String url, String suffix, boolean video) {
+        String name = fileBase(item) + suffix + (video ? ".mp4" : ".m4a");
+        try {
+            DownloadManager dm = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+            request.setTitle(name);
+            request.setDescription("Hinsta");
+            request.setMimeType(video ? "video/mp4" : "audio/mp4");
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setDestinationInExternalPublicDir(
+                    video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_MUSIC, "Hinsta/" + name);
+            dm.enqueue(request);
+            return true;
+        } catch (Throwable t) {
+            toast(context, "Falha ao baixar: " + t.getClass().getSimpleName());
+            return false;
+        }
     }
 
     private static String describe(MediaCatalog.Item item, boolean story, int index) {
