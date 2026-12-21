@@ -66,7 +66,7 @@ public final class Hiders {
         Resources resources = context.getResources();
         int id = resources.getIdentifier(name, "id", context.getPackageName());
         if (id == 0) {
-            id = resources.getIdentifier(name, "id", "com.instagram.android");
+            id = resources.getIdentifier(name, "id", ReleaseAssets.NORMAL_PACKAGE);
         }
         return id;
     }

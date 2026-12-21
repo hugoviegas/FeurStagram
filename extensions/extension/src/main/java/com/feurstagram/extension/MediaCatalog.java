@@ -48,6 +48,11 @@ final class MediaCatalog {
         final List<Item> children = new ArrayList<>();
         final List<String> mentions = new ArrayList<>();
         final List<String> tagged = new ArrayList<>();
+        /** Each video size Instagram offers, biggest first: {"720p", url}. */
+        final List<String[]> qualities = new ArrayList<>();
+        /** The song or original sound of a reel, as its own audio file, if Instagram sent one. */
+        String music;
+        String musicTitle;
 
         boolean isVideo() { return video != null; }
     }
@@ -554,6 +559,46 @@ final class MediaCatalog {
         JSONArray candidates = versions == null ? null : versions.optJSONArray("candidates");
         item.image = largest(candidates);
         item.video = largest(o.optJSONArray("video_versions"));
+        item.qualities.clear();
+        JSONArray videos = o.optJSONArray("video_versions");
+        if (videos != null) {
+            List<int[]> seen = new ArrayList<>();
+            List<String[]> found = new ArrayList<>();
+            for (int i = 0; i < videos.length(); i++) {
+                JSONObject v = videos.optJSONObject(i);
+                String url = v == null ? null : v.optString("url", null);
+                if (url == null || url.isEmpty()) continue;
+                int w = v.optInt("width", 0);
+                int h = v.optInt("height", 0);
+                int side = Math.min(w, h);
+                boolean dup = false;
+                for (int[] k : seen) if (k[0] == side) dup = true;
+                if (dup || side <= 0) continue;
+                seen.add(new int[]{side});
+                found.add(new String[]{side + "p", url, String.valueOf(side)});
+            }
+            java.util.Collections.sort(found, (a, b) -> Integer.parseInt(b[2]) - Integer.parseInt(a[2]));
+            for (String[] f : found) item.qualities.add(new String[]{f[0], f[1]});
+        }
+        JSONObject clips = o.optJSONObject("clips_metadata");
+        if (clips != null) {
+            JSONObject music = clips.optJSONObject("music_info");
+            JSONObject asset = music == null ? null : music.optJSONObject("music_asset_info");
+            String url = asset == null ? null : emptyToNull(asset.optString("progressive_download_url", null));
+            if (url != null) {
+                item.music = url;
+                String title = emptyToNull(asset.optString("title", null));
+                String artist = emptyToNull(asset.optString("display_artist", null));
+                item.musicTitle = title == null ? null : artist == null ? title : artist + " - " + title;
+            } else {
+                JSONObject original = clips.optJSONObject("original_sound_info");
+                url = original == null ? null : emptyToNull(original.optString("progressive_download_url", null));
+                if (url != null) {
+                    item.music = url;
+                    item.musicTitle = emptyToNull(original.optString("original_audio_title", null));
+                }
+            }
+        }
     }
 
     /** The URL of the biggest rendition in a candidates list. */

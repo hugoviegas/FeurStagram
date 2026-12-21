@@ -1107,7 +1107,7 @@ public final class Settings {
         android.content.res.Resources res = context.getResources();
         for (String name : names) {
             int id = res.getIdentifier(name, "drawable", context.getPackageName());
-            if (id == 0) id = res.getIdentifier(name, "drawable", "com.instagram.android");
+            if (id == 0) id = res.getIdentifier(name, "drawable", ReleaseAssets.NORMAL_PACKAGE);
             if (id == 0) continue;
             try {
                 Drawable drawable = context.getDrawable(id);
