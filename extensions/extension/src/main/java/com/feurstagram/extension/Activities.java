@@ -47,6 +47,8 @@ final class Activities {
             @Override public void onActivityResumed(Activity a) {
                 remember(a);
                 resumed = new WeakReference<>(a);
+                // posts and reels opened from a profile can live in another Activity
+                MagicTools.installOn(a);
             }
             @Override public void onActivityPaused(Activity a) {}
             @Override public void onActivityStopped(Activity a) {}
