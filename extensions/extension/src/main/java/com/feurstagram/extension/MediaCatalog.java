@@ -421,6 +421,8 @@ final class MediaCatalog {
                 synchronized (MediaCatalog.class) {
                     item.seen = ++sequence;
                 }
+                Item known = BY_PK.get(item.pk);
+                if (known != null) keepWhatWasKnown(item, known);
                 BY_PK.put(item.pk, item);
                 indexFiles(item, item);
                 changed = true;
@@ -540,6 +542,27 @@ final class MediaCatalog {
         tags(item, o);
         if (item.image == null && item.video == null && item.children.isEmpty()) return null;
         return item;
+    }
+
+    /** A later, shorter copy of a media (a feed card, a preview) keeps the files read earlier. */
+    private static void keepWhatWasKnown(Item item, Item known) {
+        if (item.video == null) item.video = known.video;
+        if (item.image == null) item.image = known.image;
+        if (item.code == null) item.code = known.code;
+        if (item.username == null) item.username = known.username;
+        if (item.qualities.isEmpty()) item.qualities.addAll(known.qualities);
+        if (item.music == null) {
+            item.music = known.music;
+            item.musicTitle = known.musicTitle;
+        }
+        if (item.children.isEmpty() && !known.children.isEmpty()) {
+            item.children.addAll(known.children);
+            if (item.type != TYPE_CAROUSEL && known.type == TYPE_CAROUSEL) item.type = TYPE_CAROUSEL;
+        }
+        if (item.type == TYPE_PHOTO && item.video != null) item.type = TYPE_VIDEO;
+        for (String m : known.mentions) if (!item.mentions.contains(m)) item.mentions.add(m);
+        for (String t : known.tagged) if (!item.tagged.contains(t)) item.tagged.add(t);
+        item.reel |= known.reel;
     }
 
     private static void tags(Item item, JSONObject o) {

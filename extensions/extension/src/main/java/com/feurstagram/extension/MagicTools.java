@@ -79,12 +79,33 @@ public final class MagicTools {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final List<WeakReference<Keeper>> KEEPERS = new ArrayList<>();
 
+    private static final java.util.Map<Activity, Boolean> INSTALLED = new java.util.WeakHashMap<>();
+
+    /** The tools for an Activity the main one did not cover (a post or reel opened from a profile). */
+    static void installOn(Activity activity) {
+        try {
+            if (activity == null || INSTALLED.containsKey(activity)) return;
+            View decor = activity.getWindow().getDecorView();
+            if (decor instanceof ViewGroup) install((ViewGroup) decor);
+        } catch (Throwable ignored) { }
+    }
+
     /** Watch {@code root}'s window for the story viewer, the Reels viewer and profiles. */
     static void install(ViewGroup root) {
         if (root == null) return;
         try {
-            Keeper keeper = new Keeper(root);
-            root.getViewTreeObserver().addOnGlobalLayoutListener(keeper);
+            Activity owner = Activities.unwrap(root.getContext());
+            if (owner != null) {
+                if (INSTALLED.containsKey(owner)) return;
+                INSTALLED.put(owner, Boolean.TRUE);
+            }
+            // the window's decor lives as long as the Activity, a tab bar may not
+            ViewGroup scope = root;
+            if (owner != null && owner.getWindow() != null && owner.getWindow().getDecorView() instanceof ViewGroup) {
+                scope = (ViewGroup) owner.getWindow().getDecorView();
+            }
+            Keeper keeper = new Keeper(scope);
+            scope.getViewTreeObserver().addOnGlobalLayoutListener(keeper);
             KEEPERS.add(new WeakReference<>(keeper));
             MediaCatalog.setListener(MagicTools::refreshAll);
         } catch (Throwable ignored) {
@@ -353,6 +374,7 @@ public final class MagicTools {
             }
             boolean modeChanged = wand.mode == null || wand.mode.viewers != mode.viewers;
             wand.mode = mode;
+            placeInTopBar(context, decor, wand, !mode.story);
             if (modeChanged) wand.invalidate();
             if (wand.getVisibility() != View.VISIBLE) wand.setVisibility(View.VISIBLE);
             if (decor.getChildAt(decor.getChildCount() - 1) != wand) wand.bringToFront();
@@ -360,6 +382,71 @@ public final class MagicTools {
     }
 
     static final String KEY_WAND_POS = "magic_wand_pos";
+
+    /**
+     * In Reels, with no place of your own chosen, the wand sits in Instagram's top bar,
+     * just left of its top-right button, drawn as a plain icon like Instagram's own.
+     */
+    private static void placeInTopBar(Context context, FrameLayout decor, WandView wand, boolean reels) {
+        String saved = Config.getString(KEY_WAND_POS, "");
+        boolean own = saved != null && saved.contains(",");
+        View anchor = reels && !own ? topRightButton(decor, wand) : null;
+        wand.setFlat(anchor != null);
+        if (anchor == null) {
+            if (wand.inBar) {
+                wand.inBar = false;
+                wand.setLayoutParams(wandParams(context, decor));
+            }
+            return;
+        }
+        int[] at = new int[2];
+        anchor.getLocationInWindow(at);
+        int size = Settings.dp(context, 40);
+        int left = Math.max(0, at[0] - size - Settings.dp(context, 8));
+        int top = Math.max(0, at[1] + anchor.getHeight() / 2 - size / 2);
+        ViewGroup.LayoutParams current = wand.getLayoutParams();
+        if (current instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) current;
+            if (wand.inBar && lp.leftMargin == left && lp.topMargin == top) return;
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.START);
+        lp.leftMargin = left;
+        lp.topMargin = top;
+        wand.inBar = true;
+        wand.setLayoutParams(lp);
+    }
+
+    /** Instagram's own button at the right end of the Reels top bar, or null. */
+    private static View topRightButton(View decor, View skip) {
+        int w = decor.getWidth();
+        int h = decor.getHeight();
+        if (w <= 0 || h <= 0) return null;
+        View[] best = {null};
+        int[] bestRight = {0};
+        findTopRight(decor, skip, w, h, best, bestRight, 0);
+        return best[0];
+    }
+
+    private static void findTopRight(View v, View skip, int w, int h, View[] best, int[] bestRight, int depth) {
+        if (v == null || v == skip || depth > 40 || !v.isShown()) return;
+        if (v.isClickable() && !(v instanceof ViewGroup && ((ViewGroup) v).getChildCount() > 3)) {
+            Rect r = new Rect();
+            if (v.getGlobalVisibleRect(r)) {
+                int maxSide = w / 6;
+                boolean small = r.width() > 0 && r.width() <= maxSide && r.height() <= maxSide;
+                boolean top = r.bottom <= h * 0.14f && r.top >= 0;
+                boolean right = r.right >= w * 0.8f;
+                if (small && top && right && r.right > bestRight[0]) {
+                    bestRight[0] = r.right;
+                    best[0] = v;
+                }
+            }
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) findTopRight(g.getChildAt(i), skip, w, h, best, bestRight, depth + 1);
+        }
+    }
 
     /** Where the wand sits: where you left it, else top right under the header. */
     static FrameLayout.LayoutParams wandParams(Context context, View decor) {
@@ -582,13 +669,24 @@ public final class MagicTools {
         private final Drawable glyph;
         private final Drawable search;
         private final Paint fallback = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final GradientDrawable bubble = new GradientDrawable();
+        private boolean flat;
+        boolean inBar;
+
+        /** Flat: a plain icon in Instagram's top bar; otherwise the round floating button. */
+        void setFlat(boolean flat) {
+            if (this.flat == flat) return;
+            this.flat = flat;
+            setBackground(flat ? null : bubble);
+            setElevation(flat ? 0 : Settings.dp(getContext(), 2));
+            invalidate();
+        }
 
         WandView(Context context) {
             super(context);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setShape(GradientDrawable.OVAL);
-            bg.setColor(0x66000000);
-            setBackground(bg);
+            bubble.setShape(GradientDrawable.OVAL);
+            bubble.setColor(0x66000000);
+            setBackground(bubble);
             glyph = Settings.igIcon(context, Color.WHITE, "instagram_sparkles_pano_outline_24",
                     "instagram_sparkles_outline_24", "instagram_stars_outline_24");
             search = Settings.igIcon(context, Color.WHITE, "instagram_search_pano_outline_24",
@@ -647,6 +745,8 @@ public final class MagicTools {
                         MAIN.removeCallbacks(longPress);
                     }
                     if (dragging) {
+                        inBar = false;
+                        setFlat(false);
                         int size = getWidth();
                         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.START);
                         lp.leftMargin = Math.max(0, Math.min(parent.getWidth() - size, Math.round(startLeft + dx)));
@@ -693,7 +793,7 @@ public final class MagicTools {
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            int size = Settings.dp(getContext(), 22);
+            int size = Settings.dp(getContext(), flat ? 26 : 22);
             int l = (getWidth() - size) / 2;
             int t = (getHeight() - size) / 2;
             Drawable icon = mode != null && mode.viewers && search != null ? search : glyph;
